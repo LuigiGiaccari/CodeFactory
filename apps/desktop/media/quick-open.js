@@ -516,12 +516,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   }
   function recover(last) {
     actions.hidden=false;
-    whole.hidden=!endColumn;
+    whole.hidden=!last && !endColumn;
+    whole.textContent=endColumn ? "Open file" : "Open without jump";
+    if (!endColumn) whole.append(" ",enter.cloneNode(true));
     lastLine.textContent="Go to last line ("+last+")";
     lastLine.hidden=!last;
     if (last && line) {
       preview.toggleAttribute("data-out-of-range",true);
       notice.textContent=(endLine ? "Lines "+line+"–"+endLine+" are" : "Line "+line+" is")+" outside lines 1–"+last+".";
+      const warning=sidebarGlyph("icon-range-warning");
+      notice.prepend(warning);
     }
     lastLine.onclick=()=>{
       input.value=referenceFor(last);
@@ -1262,6 +1266,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       if (total && !file.hasNext && (!file.truncated || file.hasNext===false)) {
         extent.hidden=false;
         extent.dataset.edge="start";
+        extent.title="Selection from line "+start+" to line "+end+" of "+total;
         extent.style.setProperty("--range-start",100*(start-1)/total+"%");
         extent.style.setProperty("--range-size",100*(end-start+1)/total+"%");
       }
@@ -1269,6 +1274,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const jump=document.createElement("button");
         jump.type="button";
         jump.textContent="L"+n;
+        jump.title="Jump to line "+n+" without changing the selection";
         jump.setAttribute("aria-label","Jump to selection "+(n===start?"start":"end")+", line "+n);
         jump.onclick=()=>{
           const row=content.querySelector('[data-line="'+n+'"]');
@@ -1276,11 +1282,12 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           content.querySelector(".quick-endpoint")?.classList.remove("quick-endpoint");
           row.classList.add("quick-endpoint");
           extent.dataset.edge=n===start ? "start" : "end";
+          endpoints.querySelector("[aria-current]")?.removeAttribute("aria-current");
+          jump.setAttribute("aria-current","location");
           centerTarget();
           if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
             row.animate([{backgroundColor:"var(--match-bg)"},{backgroundColor:"var(--side-selected)"}],650);
         };
-        if (n===end) endpoints.append("–");
         endpoints.append(jump);
       }
     }

@@ -16,7 +16,7 @@ body > header {
   gap: 8px;
   border-bottom: 1px solid var(--side-edge);
 }
-#historyExchange mark[aria-current] { outline:2px solid var(--accent); background:Highlight; color:HighlightText }
+#historyExchange mark[aria-current] { outline:1px solid var(--accent); outline-offset:1px; border-radius:2px }
 #exchangeHits[hidden] {display:none}
 #tabSwitcher select { min-width:0; max-width:100%; padding:4px }
 #tabSwitcher .tab-search-line { display:flex; align-items:stretch; gap:8px }
@@ -39,7 +39,8 @@ body > header {
 #openConversationTabs > span:has(.review-marker) { padding-inline-start:2px; min-width:8rem }
 #tabSwitcher .tab-close-tools { align-items:center }
 #tabSwitcher #tabCloseReason { flex:1 1 7em; margin:0 }
-#tabSwitcher #reviewMatchedTabs { margin-inline-start:auto; background:var(--side-selected); color:var(--accent); border:1px solid var(--side-edge) }
+#tabSwitcher #activateTabChoice { order:1; margin-inline-start:auto; color:var(--on-accent); background:var(--accent); font-weight:600 }
+#tabSwitcher #reviewMatchedTabs { background:transparent; color:var(--accent); border:1px solid var(--side-edge) }
 #tabSwitcher #reviewMatchedTabs:hover { border-color:currentColor }
 #tabFolder:not([hidden]) { display:flex; align-items:start; gap:8px; font:var(--type-meta) var(--ui) }
 #tabFolder details { flex:1; min-width:0 }
@@ -84,6 +85,9 @@ body > header {
 #modelDialog .model-routing:not(:has(> :not([hidden]))),
 #modelDialog:has(.model-row[data-expected=true]) .model-routing:has(#modelRouteAction[hidden]) { display:none }
 #modelDialog .model-filter-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px }
+#modelDialog .model-results { flex-wrap:wrap; margin-inline-start:auto; gap:4px 8px }
+#modelDialog #modelCollapse { min-height:26px; padding:2px 6px; color:var(--accent); background:transparent; font:500 var(--type-meta) var(--ui) }
+#modelCollapse::after { content:""; display:inline-block; width:6px; height:6px; margin-inline-start:6px; border:solid currentColor; border-width:1px 1px 0 0; transform:rotate(-45deg) }
 #modelDialog .model-limit-row { position:relative; flex:none; display:flex; flex-wrap:wrap; gap:3px 15px }
 #modelDialog .model-limit-row :is(#modelLimits[open],.model-calculator:has([open])) { flex-basis:100% }
 .model-calculator { position:relative; min-width:0 }
@@ -118,7 +122,7 @@ body > header {
 #replyEstimate { width:7.5em; padding:3px 6px }
 #replyEstimate:invalid { border-color:var(--danger) }
 /* Keep visually hidden rate and token units inside the scrollable list. */
-#modelList { position:relative }
+#modelList { position:relative; flex-grow:1 }
 #modelList:has(> :only-child) { flex-shrink:0; overflow:hidden }
 #modelList, #modelColumns { scrollbar-gutter:stable }
 #modelColumns:not([hidden]) {
@@ -135,7 +139,7 @@ body > header {
 #modelDialog :is(#replyEstimate,#modelMinInput,#modelMinReply)::placeholder { color:var(--secondary); font-style:italic }
 #modelDialog #replyEstimate:invalid { border-color:var(--danger) }
 #modelCapacityDetail summary { cursor:pointer; color:var(--accent) }
-#modelDialog #modelCapacityDetail { flex:none; overflow-wrap:anywhere; color:var(--secondary); font:400 var(--type-meta)/1.5 var(--ui); min-height:3em }
+#modelDialog #modelCapacityDetail { flex:none; overflow-wrap:anywhere; color:var(--secondary); font:400 var(--type-meta)/1.5 var(--ui) }
 @media(max-height:495px), (max-height:560px) and (max-width:480px) {
   #modelCapacityDetail { display:none }
 }
@@ -146,6 +150,11 @@ body > header {
 #modelColumns .model-name-heading { display:flex; flex-wrap:wrap; gap:0 10px; text-align:start; align-items:baseline }
 .model-rate-caption { display:block; font-weight:400; overflow-wrap:anywhere; text-wrap:balance }
 #modelColumns .model-prices { text-align:center }
+#modelColumns .model-context-unit { display:block; font-weight:400 }
+#modelColumns .model-context,.model-choice > .model-capacity {
+  border-inline-start:1px solid var(--side-edge); padding-inline-start:5px;
+}
+#modelColumns .model-context { align-self:stretch; align-content:end }
 .model-capacity { font-variant-numeric:tabular-nums }
 #modelDialog .model-row { grid-template-columns:minmax(0,1fr) 2.25rem; padding-block:0 }
 #modelDialog .model-choice {
@@ -193,7 +202,7 @@ body > header {
 #modelDialog .model-star { justify-self:center; padding:4px; width:100% }
 @media (max-width:560px) {
   #modelDialog[open] { --model-max-height:calc(100dvh - 24px); gap:6px; padding-bottom:8px }
-  #modelDialog { --model-columns:minmax(0,1fr) 6.5rem 4.75rem }
+  #modelDialog { --model-columns:minmax(0,1fr) 6.5rem 5.85rem }
   #modelColumns:not([hidden]) { gap:8px; padding-inline:11px calc(2.5rem + 9px); align-items:end; text-wrap:balance }
   #modelDialog .model-choice { gap:1px 8px; padding:4px 8px; min-height:32px }
   .model-identity { row-gap:0 }
@@ -322,6 +331,7 @@ body > header {
   transform:translateY(-1px) rotate(45deg);
 }
 #permissionFields .permission-row label:has(:focus-visible) { z-index:2; outline:2px solid var(--focus); outline-offset:1px }
+#permissionBulkScope { display:block; font:500 var(--type-meta) var(--ui); color:var(--secondary); margin-block-start:5px }
 #permissionPresets { display:flex; flex-wrap:wrap; gap:7px; margin-block:6px 10px }
 #permissionFields #permissionPresets > * {
   flex:1 1 11rem; display:grid; grid-template-columns:16px minmax(0,1fr);
@@ -400,7 +410,11 @@ body > header {
 #adoFields input:user-invalid { border-color:var(--review-error) }
 #adoFields small { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #adoFields label:has(#adoPatEnv:disabled) { display:none }
-#adoFields #adoVariableHelp { display:block; margin-top:3px }
+#adoFields #adoVariableHelp {
+  grid-column:1/-1; padding:6px 10px; border-inline-start:3px solid var(--review-error);
+  color:var(--text); background:color-mix(in srgb,var(--review-error) 8%,var(--surface)); font-weight:600;
+}
+#adoFields:has(#adoPatEnv:disabled) #adoVariableHelp { display:none }
 #mcpOverview #mcpEmpty { font-weight:600; margin:.25rem 0 }
 #mcpEmpty:not([hidden]) + .mcp-help { color:var(--secondary); font-size:var(--type-control); margin:4px 0 12px }
 #mcpOverview:has(#mcpEmpty:not([hidden])) .tools { justify-content:flex-start }
@@ -1016,6 +1030,13 @@ body > header > :is(#newConversationTab,#switchConversationTab) { flex:none }
 #branchChecksDialog { width:min(34rem,90vw); box-sizing:border-box }
 #branchChecksResult { white-space:pre-wrap; overflow-wrap:anywhere; max-height:50vh; overflow:auto }
 #conversationActionsMenu .menu-section { border-top:1px solid var(--side-edge); padding-top:4px; margin-top:4px }
+.conversation-menu-header { display:flex; align-items:center; gap:4px; padding-block-end:3px; border-bottom:1px solid var(--side-edge) }
+.conversation-menu-header #conversationMenuTitle { flex:1; min-width:0 }
+.conversation-menu-header .conversation-reference { flex:none; margin:0; border:0; padding:0; gap:3px }
+.conversation-menu-header .conversation-reference:not(:hover,:focus-within,:has([data-feedback])) #conversationRef,
+.conversation-menu-header .conversation-reference #copyIdStatus:not([data-feedback]) {
+  position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
+}
 #conversationMenuTitle { display:block; padding:6px 9px; font-size:var(--type-control); white-space:normal; overflow-wrap:anywhere }
 @media (max-height:500px) {
   #conversationMenuTitle { padding-block:2px }
@@ -1124,11 +1145,22 @@ body > main {
 #jobsDialog :is(label,button,select,input) { font:400 var(--type-control) var(--ui) }
 #chatJobContent { min-height:0; padding:2px 16px 12px; overflow:auto; overscroll-behavior:contain }
 .job-location { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end }
-.job-location :is(.job-folder,#jobArgs) { grid-column:1/-1 }
+.job-location :is(.job-folder,#jobArgs,#jobLongEdit) { grid-column:1/-1 }
+.job-location #jobLongEdit { min-width:0; margin:0 }
+.job-location #jobLongEdit summary { color:var(--accent); cursor:pointer; font:500 var(--type-control) var(--ui) }
+.job-location #jobLongText { margin-top:5px }
+@media (min-width:28rem) {
+  .job-location { position:relative }
+  .job-location #jobLongEdit:not([open]) { position:absolute; inset-block-start:0; inset-inline-end:0 }
+  .job-location #jobLongEdit[open] summary { position:absolute; inset-block-start:0; inset-inline-end:0 }
+}
 .job-location #jobArgs:empty { display:none }
 #jobsDialog #jobFields .job-location input { font-family:var(--mono) }
 #jobWorkspaceName { color:var(--secondary); overflow-wrap:anywhere }
-#jobWorkspacePath { display:none; font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; color:var(--secondary) }
+#jobWorkspacePath {
+  display:none; font:400 var(--type-meta) var(--mono); overflow-wrap:anywhere; color:var(--secondary);
+  padding-block:8px 3px; user-select:text;
+}
 #jobFields:has(#jobFolder:focus) #jobWorkspacePath:not(:empty) { display:block }
 .job-location .job-folder { display:grid; grid-template-columns:subgrid; align-items:end }
 .job-location #jobArgs:not(:empty) { padding-inline-start:14px; border-inline-start:2px solid var(--side-edge) }
@@ -1652,12 +1684,8 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   flex:none; white-space:nowrap; font:400 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums;
   margin-inline-start:auto; text-align:end;
 }
-.attachment-tokens .file-scale {
+.attachment-tokens .file-share {
   display:inline-flex; align-items:center; gap:3px; margin-inline-end:.45em; color:var(--accent); font-weight:500;
-}
-.attachment-tokens .file-scale::before {
-  content:""; width:1.5em; height:4px; border-radius:2px;
-  background:linear-gradient(to right,currentColor var(--file-share),var(--side-edge) var(--file-share));
 }
 .attachment-review-layout { display:grid; grid-template-columns:minmax(0,30%) minmax(0,1fr) }
 #attachmentReviewHeading { flex:1; min-width:0; overflow-wrap:anywhere }
@@ -1856,7 +1884,9 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #usageMeters :is(#usageContextTrack,#usageSpendingTrack) { grid-area:2/1/3/3 }
 #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageSpendingShare { color:var(--review-error) }
 #nextRequestOverview[data-over-budget=true] #usageContextShare { color:var(--review-error) }
-#usageCostDetails { grid-column:1 / -1 }
+#usageCostDetails,#usageRemaining { grid-column:1 / -1 }
+#usageMeters #usageRemaining { font:500 var(--type-meta) var(--ui); color:var(--accent); font-variant-numeric:tabular-nums }
+#usageMeters #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageRemaining { color:var(--review-error) }
 #usageMeters #conversationSpending { grid-template-columns:auto minmax(0,1fr) 1.4rem 24px; column-gap:4px }
 #usageMeters #insightCost { grid-area:1/2/2/4 }
 #usageMeters #usageSpendingShare { grid-column:3/5 }
@@ -1982,7 +2012,7 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #pendingCallExport { color:var(--accent); padding-block:4px; order:-2 }
 #callExportScope .export-ids { font-size:var(--type-meta); color:var(--secondary); overflow-wrap:anywhere }
 #callExportScope details.export-ids { max-height:6rem; overflow:auto }
-#callExportScope label { flex-wrap:wrap }
+#callExportScope .export-ids { grid-column:2 / -1; margin-block-end:3px }
 #callNavigation label { display:flex; align-items:center; gap:6px; font-weight:600 }
 #callNavigation #callNumber { appearance:textfield; width:6.5ch; padding:3px; min-height:26px; margin:0;
   background:var(--field); color:var(--text); border:1px solid var(--side-edge); border-radius:5px;
@@ -2015,7 +2045,11 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #callExportScope legend { width:100%; padding:0 }
 #callExportScope legend > span { display:flex; align-items:center; justify-content:space-between; gap:4px }
 #callExportScope #closeCallExport { color:var(--accent); background:transparent; border-color:transparent }
-#callExportScope label { display:flex; gap:6px; align-items:center; min-height:25px }
+#callExportScope label { display:grid; grid-template-columns:auto minmax(0,1fr) minmax(3rem,40%); gap:1px 6px; align-items:center; min-height:27px }
+#callExportScope label[hidden] { display:none }
+#callExportScope label > span:last-of-type { text-align:end; color:var(--secondary); font-variant-numeric:tabular-nums }
+#callExportScope label:has(input:checked) > span { color:var(--accent); font-weight:600 }
+#callExportScope label:has(input:checked) { background:var(--side-selected); border-radius:4px }
 #callExportScope label:has(:disabled) { color:var(--secondary) }
 #callComparison button { grid-column:1/-1; justify-self:start; white-space:normal; color:var(--accent) }
 #callNavigation button { font:inherit; min-height:26px; padding:3px 8px }
@@ -2023,7 +2057,6 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #callNavigation button:disabled { opacity:.45 }
 #pinnedCallDetails { grid-column:1/-1; overflow-wrap:anywhere; padding:6px; background:var(--panel) }
 #failedInferences { min-width:0; max-width:100% }
-#matchingCallCount { color:var(--secondary) }
 #callTotal { color:var(--secondary); font-variant-numeric:tabular-nums }
 #proposedThreshold, #draftReduction { padding:8px; color:var(--text); border-inline-start:3px solid var(--accent); background:var(--field); font-size:var(--type-control) }
 #exportCallOptions:popover-open { position:fixed; inset:auto; margin:0; overflow:auto; box-sizing:border-box;
@@ -2261,7 +2294,7 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
     :has(#attachmentChips:not([hidden]), #pastedText:not([hidden]), #prompt:disabled, #prompt:read-only)
   ) {
   & #starterHeading { display:block; margin:0 4px 8px }
-  & #starterActions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:8px }
+  & #starterActions { display:grid; grid-template-columns:repeat(var(--starter-columns,3),minmax(0,1fr)); gap:6px; margin-top:8px }
 }
 #starterHeading strong { color:var(--text); font:600 var(--type-title) var(--ui); letter-spacing:-.02em }
 #starterActions button {
@@ -2368,13 +2401,18 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #composer:has(#pasteInk .active) #draftItemsToggle[aria-expanded="false"] {
   background:color-mix(in srgb,var(--accent) 13%,transparent); border-radius:5px;
 }
-.attachment-open::before {
+.attachment-open::before, #draftItemsToggle[data-hint]::before {
   position:fixed; margin:0; pointer-events:none; padding:6px 9px;
   max-width:min(36rem,calc(100vw - 16px)); overflow-wrap:anywhere; white-space:normal;
   background:var(--surface); color:var(--text); border:1px solid var(--side-edge);
   border-radius:6px; box-shadow:0 3px 12px rgb(0 0 0 / 16%); font:500 var(--type-control) var(--ui);
 }
 #draftItems { anchor-name:--draft-items }
+#draftItemsToggle { anchor-name:--draft-summary }
+#draftItemsToggle[data-hint]:focus-visible::before {
+  content:attr(data-hint) / ""; position-anchor:--draft-summary; z-index:12;
+  bottom:calc(anchor(top) + 6px); left:anchor(left); width:max-content;
+}
 .attachment-open:is([data-clipped],[data-path],[data-snapshot]):is(:hover,:focus-visible)::before,
 .attachment-open[data-snapshot]:focus::before {
   content:attr(data-hint) / ""; position-anchor:--draft-items; z-index:12; width:max-content;
@@ -2466,6 +2504,11 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   &::after { content:"More" / ""; font:500 var(--type-meta) var(--ui) }
   &[aria-expanded=true]::after { content:"Less" / "" }
 }
+@container (max-width:430px) {
+  main:not(.new-conversation) #starter:has(#expandSuggestion[aria-expanded=false]) #suggestionText {
+    display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+}
 @media (max-height:680px) {
   main:not(.new-conversation) #starter:has(#expandSuggestion[aria-expanded=false]) #suggestionText {
     display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical;
@@ -2479,6 +2522,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .new-conversation #suggestionText { text-wrap-style:auto }
 .suggestion-file { display:inline-block; max-width:100%; overflow-wrap:anywhere }
 .suggestion-key { grid-column:2; grid-row:1 / 3; color:var(--secondary); white-space:nowrap; font:500 var(--type-meta) var(--ui) }
+main:not(.new-conversation) .suggestion-key > span { display:none }
+.new-conversation .suggestion-key { grid-row:1; color:var(--accent) }
+.new-conversation #suggestionRow #suggestionText { grid-column:1/-1 }
 #useFollowup kbd { padding:0 4px; background:var(--field); border:1px solid var(--side-edge); border-radius:4px; font:500 var(--type-meta) var(--ui) }
 .new-conversation #useFollowup kbd { padding:2px 6px; color:var(--text); font-size:var(--type-control) }
 #suggestionRow #regenerateFollowup:not([hidden]) { display:inline-flex; align-items:center; gap:4px }
@@ -2509,17 +2555,31 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 }
 #draftItemsToggle:hover { background:var(--hover) }
 .draft-items-header:has(> #composerInfo) {
-  display:flex; flex-wrap:nowrap; align-items:center; gap:4px;
-  & #draftFileNames, & #draftFileOthers, & #draftFileCost span, & #composerContextGauge { display:none }
-  & #draftItemsToggle { min-width:0; gap:5px; padding-inline:6px }
-  & #draftItemsCount, & #composerInfo { flex:none }
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; container:draft-items / inline-size;
+  & #composerContextGauge { display:none }
+  & #draftItemsToggle { flex:1 1 5rem; gap:5px; padding-inline:6px; min-width:0 }
+  & #draftItemsToggle .ui-icon { margin-inline-start:auto }
+  & #draftItemsCount, & #composerInfo { flex:none; max-width:100% }
+  & #composerInfo .composer-usage { flex-wrap:wrap }
   & #draftFileCost[data-clipped] { visibility:hidden }
   & #composerInfo .composer-usage button { padding-inline:4px }
   & #editConversationBudget { color:var(--accent) }
 }
 #draftItemsToggle[aria-expanded=true] { width:100%; box-shadow:inset 3px 0 var(--accent) }
 #draftItemsToggle[aria-expanded=true] .ui-icon { margin-inline-start:auto }
-#draftItemsToggle[aria-expanded=true] :is(#draftFileNames,#draftFileOthers) { display:none }
+#draftFileOthers:not(:empty)::before { content:"· " / "" }
+@container draft-items (width < 38rem) {
+  #draftFileOthers span, #draftFileCost span { display:none }
+}
+@container draft-items (width < 31rem) {
+  #draftItemsToggle:has(#draftFileNames:not(:empty)) #draftFileCost { display:none }
+}
+@container draft-items (width < 26rem) {
+  #draftFileNames, #draftFileOthers { display:none }
+}
+@container (width < 26rem) {
+  #draftItemsToggle[aria-expanded=true] #draftFileCost { display:none }
+}
 #draftItemsCount { flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #draftItemsToggle .ui-icon { flex:none }
 #pasteReferencePreview { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -2703,6 +2763,17 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #mode { flex-shrink: 0 }
 #attachToggle { anchor-name: --attach-trigger; min-height:30px; padding:4px 5px }
 #improve { display:grid; place-items:center; width:30px; height:30px; padding:4px; border-color:transparent; background:transparent; color:var(--secondary) }
+#writingMenu #improve { display:flex; width:100%; align-items:center; gap:8px; padding:6px 9px; color:var(--text) }
+#writingMenu #improve .action-label { position:static; width:auto; height:auto; clip-path:none; white-space:normal }
+@container composer-toolbar (max-width:25rem) {
+  #composerInfo .composer-usage { flex-wrap:wrap; row-gap:3px }
+  #composerInfo .composer-usage #editConversationBudget { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100% }
+  #composerInfo #editConversationBudget::before { content:none }
+  .composer-options { min-width:min(100%,13rem); flex-wrap:wrap; row-gap:3px }
+  .composer-options #models { min-width:5rem; flex:1 1 5rem }
+  .composer-options #mode { flex:none }
+  #composer #send { margin-inline-start:auto }
+}
 #improve:hover:enabled { color:var(--text); background:var(--hover) }
 #improve .action-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 #writingTools { display:inline-flex; gap:7px; align-items:center; anchor-name:--writing-trigger;
@@ -2799,7 +2870,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #toolSections summary:focus-visible { outline-offset:-2px }
 #toolSections summary:hover { color:var(--text); background:var(--hover) }
-#toolSections .tool-count { float:right; font-variant-numeric:tabular-nums }
+#toolSections details > summary { background:color-mix(in srgb,var(--secondary) 10%,var(--surface)); font-weight:600; padding:6px 8px; border-radius:4px }
+#toolSections .tool-count { margin-inline-start:6px; font-variant-numeric:tabular-nums }
 #moreTools:not([hidden]) {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:5px 9px;
   border-bottom:1px solid var(--side-edge); font:500 var(--type-meta) var(--ui); color:var(--secondary);
@@ -3315,6 +3387,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #passagesSelected { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 #passagesSelected:empty { display:none }
 .passage-options:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:400 var(--type-control) var(--ui) }
+.passage-options label { white-space:nowrap }
+.passage-options .preview-only { color:var(--secondary); margin-inline-start:auto }
+.bookmark-jump .passage-difference { color:var(--accent); font-weight:650; font-variant-numeric:tabular-nums }
 #passageSummary { max-height:4.5em; overflow:auto }
 @media (max-height:660px) {
   #bookmarksDialog #passageReview .passage-sample { max-height:calc(90dvh - 270px); min-height:3em }
@@ -3391,7 +3466,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   font-variant-numeric:tabular-nums; min-width:4.5ch; text-align:end;
   padding-inline-end:8px; border-inline-end:1px solid var(--side-edge);
 }
-#historyMatches [data-difference] small { min-width:10ch }
+#historyMatches [data-difference] small {
+  order:1; margin-inline-start:auto; min-width:8ch; padding-inline-end:0; border:0;
+}
+#historyMatches .history-columns { display:flex; justify-content:space-between; margin-block-start:5px; font-weight:600 }
 #historyMatches .history-slot {
   display:inline-block; width:3ch; height:1em; vertical-align:text-bottom;
   background:var(--side-selected); border-bottom:2px solid var(--accent); border-radius:3px 3px 0 0;
@@ -3404,6 +3482,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyMatches .history-origin { display:block; font-size:var(--type-meta); color:var(--secondary); margin-bottom:3px }
 .exchange-actions { display:flex; flex-wrap:wrap; gap:5px; align-items:center }
 .exchange-actions button { padding:5px 8px; font-size:var(--type-control) }
+#historyEarlier, #historyLater { display:inline-grid; place-items:center; width:32px; height:30px }
+#exchangeTurn { min-width:8ch; text-align:center; font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums }
+#historyHitsLabel { margin-inline-start:5px; padding-inline-start:10px; border-inline-start:1px solid var(--side-edge) }
 #promptHistoryDialog.expanded-preview:not(:has(#historyExchange:not([hidden]))) { height:92vh; overflow:hidden }
 #promptHistoryDialog.expanded-preview > :is(.history-search,.history-stats,#historyMatches,#historyMore,#turnLookup),
 #promptHistoryDialog:has(#historyExchange:not([hidden])) #historyExpand { display:none }
@@ -3443,12 +3524,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #exchangeCopy, #exchangeCopyPrompt { display:inline-flex; align-items:center; justify-content:end; gap:5px; min-height:28px; min-width:8rem }
 #exchangeCopy:hover, #exchangeCopyPrompt:hover { color:var(--text); background:var(--hover) }
 .exchange-footer { justify-content:flex-end; padding-top:8px; border-top:1px solid var(--side-edge) }
-.exchange-footer :is(#quoteBoth,#exchangeQuote) { display:inline-flex; gap:5px; align-items:center; padding:7px 10px }
+.exchange-footer :is(#exchangeQuotePrompt,#quoteBoth,#exchangeQuote) { display:inline-flex; gap:5px; align-items:center; padding:7px 10px; font:500 var(--type-control) var(--ui) }
 .exchange-footer .ui-icon { width:16px; height:16px }
 .exchange-quotes { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; min-width:0 }
 .exchange-footer #copyBoth { margin-inline-end:auto }
 @media (max-width:580px) {
-  .exchange-footer :is(#copyBoth,#quoteBoth,#exchangeQuote) { font:500 var(--type-control) var(--ui); padding:7px 8px }
+  .exchange-footer :is(#copyBoth,#exchangeQuotePrompt,#quoteBoth,#exchangeQuote) { font:500 var(--type-control) var(--ui); padding:7px 8px }
 }
 #exchangeQuote { color:var(--on-accent); background:var(--accent); padding:7px 12px }
 #exchangeInChat:hover { background:var(--hover) }
@@ -3603,7 +3684,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   min-width:calc-size(max-content, min(size, var(--active-chat-min,14rem)));
   max-width:22.5rem; flex-shrink:.5;
 }
-#openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
+#openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); box-shadow:inset 0 -1px var(--accent); background:var(--side-selected) }
 #openConversationTabs [role="tab"] { display:inline-flex; flex:1 1 auto; align-items:center; gap:6px; padding-inline:10px 5px; min-width:0; text-align:start }
 #openConversationTabs button:focus-visible { outline-offset:-2px }
 /* Size narrow tabs by their compact captions and reserve the close target
@@ -3664,7 +3745,7 @@ body > header.tab-names-chat:not(:has(#restartLinks:not([hidden]))) {
   }
 }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
-#openConversationTabs > span:not(:has([aria-selected=true])):is(:hover,:focus-within) { background:var(--hover) }
+#openConversationTabs > span:not(:has([aria-selected=true])):is(:hover,:focus-within) { background:color-mix(in srgb,var(--text) 5%,transparent) }
 #openConversationTabs > span [role=tab]:hover { background:transparent }
 #openConversationTabs > span .close-background-tab:hover { background:var(--side-edge) }
 #openConversationTabs :is(.close-conversation-tab,.close-background-tab) {
@@ -3848,12 +3929,13 @@ body > main:has(> .center-file[open]) { position:relative }
 .model-sample-fields {margin:4px 0; padding:5px 8px; border-radius:6px; background:color-mix(in srgb,var(--accent) 7%,var(--field))}
 #modelDialog .model-restrictions { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center }
 .model-draft-fields { display:flex; gap:4px 12px; align-items:center; flex-wrap:wrap; padding-block:4px; border-block:1px solid var(--side-edge) }
-.model-draft-fields #modelDraftEstimate { color:var(--text); font-weight:550; font-size:var(--type-control) }
+.model-draft-fields #modelDraftEstimate { color:var(--text); font-weight:550; font-size:var(--type-control); flex:1 1 max-content; white-space:nowrap; font-variant-numeric:tabular-nums }
 .model-draft-fields > * { flex:1 1 10rem }
-.model-draft-fields #replyEstimateLabel { flex:1 1 12rem; justify-content:end }
+.model-draft-fields #replyEstimateLabel { flex:0 1 max-content; justify-content:end }
 #modelDialog .model-draft-fields:not(:has(> :not([hidden]))) { display:none }
 #modelDialog #replyEstimateLabel:not([hidden]) { display:flex; align-items:center; gap:6px; color:inherit; font:400 var(--type-control) var(--ui) }
 #modelDialog #replyEstimate { width:6.5em; flex:none }
+@media (max-width:500px) { #modelDialog #replyEstimate { width:5.7em } }
 @media (max-width:560px) {
   #modelDialog :is(.model-limit-fields,.model-sample-fields) {
     display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; padding:5px 8px;
@@ -3873,6 +3955,7 @@ body > main:has(> .center-file[open]) { position:relative }
 body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { display:flex }
 #compactReview button { font-size:var(--type-meta); padding:4px 8px; color:var(--accent) }
 #actPermissionsDialog:has(#permissionCompare[open]), #actPermissionsDialog[data-review] {width:min(43rem,calc(100vw - 24px))}
+#actPermissionsDialog:has(#permissionCompare[open]) .decision-body > :not(#permissionCompare),
 #actPermissionsDialog:has(#permissionCompare[open]):not([data-review]) #permissionJump,
 #actPermissionsDialog[data-review] .decision-body > :not(#permissionReview),
 #actPermissionsDialog[data-review] :is(#permissionStatus,#permissionJump button:not(#reviewPermissions)) {display:none}
@@ -3935,6 +4018,18 @@ body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { displa
 
 body > header #conversationTitle { font:600 1.125rem/1.3 var(--ui) }
 body > header #workspaceMenuToggle { font-size:.8125rem }
+@container conversation-header (max-width:32rem) {
+  body > header .conversation-heading { flex-basis:0 }
+  body > header .conversation-title-row { flex-wrap:nowrap }
+  body > header #conversationTitle { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; text-wrap:balance }
+  body > header:has(.conversation-heading) #workspaceMenuToggle { flex:none; max-width:100% }
+}
+@media (max-height:460px) {
+  @container conversation-header (max-width:38rem) {
+    body > header #workspaceMenuToggle :is(#activeProjectName,#location,.disclosure-arrow) { display:none }
+    body > header .conversation-heading .conversation-title-row { flex:1; min-width:0 }
+  }
+}
 #tabSwitcher:has(#tabEmpty:not([hidden])) :is(#tabMatchSummary,.tab-close-tools:not(#tabFilters),#tabChoices) { display:none }
 #tabEmpty { margin-block:12px; color:var(--secondary); font-size:var(--type-control) }
 #tabEmpty button { margin-inline-start:8px; color:var(--accent); background:transparent }
@@ -3991,7 +4086,7 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 @media (max-height:600px) {
   #routerDialog #routerUnsaved { font-size:0 }
   #routerUnsaved::before { content:attr(data-compact); font-size:var(--type-meta) }
-  #routerDialog #routerOrder { min-height:140px; max-height:35dvh }
+  #routerDialog #routerEditor:not(.single-model) #routerOrder { min-height:140px; max-height:35dvh }
   #routerOrder .router-row { padding-block:3px }
   #routerOrder .router-model small { display:none }
   #routerEditor #routerPool { margin-block:2px }
@@ -4029,7 +4124,12 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 .source-destinations { display:grid; justify-items:start; gap:4px; padding:6px 0; max-width:100% }
 .source-destinations code { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); user-select:text }
 .source-destinations mark { background:var(--accent); color:var(--on-accent) }
-#welcomeCheck { display:block; margin:5px auto; font-size:var(--type-meta) }
+#starterActions:has(#welcomeCheck:not([hidden])) { --starter-columns:4 }
+#starterActions #welcomeCheck[hidden] { display:none }
+@container (max-width:44rem) {
+  #starterActions:has(#welcomeCheck:not([hidden])) { --starter-columns:2 }
+  #starterActions:has(#welcomeCheck:not([hidden])) button { white-space:normal; overflow-wrap:anywhere }
+}
 #testGuide { width:min(660px,92vw); max-height:85vh; overflow:auto }
 #testGuide[open] { display:flex; flex-direction:column; gap:9px }
 #testGuide h2,#testGuide p { margin:0 }

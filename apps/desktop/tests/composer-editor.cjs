@@ -13,7 +13,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   assert.ok(await starters.evaluate(node=>node.getBoundingClientRect().top>=document.getElementById("composer").getBoundingClientRect().bottom));
   assert.equal(await page.locator("#starterHeading > strong").textContent(),"What should we work on?");
   assert.equal(await page.locator("#starter > #suggestionRow").count(),1);
-  assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
+  assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),4);
   assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
     Math.abs(button.offsetWidth-buttons[0].offsetWidth)<=1 && button.offsetTop===buttons[0].offsetTop &&
     button.offsetHeight===buttons[0].offsetHeight && button.offsetHeight>=32 &&
@@ -22,7 +22,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const composer=document.getElementById("composer").getBoundingClientRect();
     return Math.abs(node.firstElementChild.getBoundingClientRect().left-composer.left)<1 &&
       Math.abs(node.lastElementChild.getBoundingClientRect().right-composer.right)<1;
-  }),"The three actions span the editable draft");
+  }),"The four actions span the editable draft");
   const countBefore=requests.length;
   for (const title of ["Explain project","Review changes","Draft a test request"]) {
     const button=starters.getByRole("button",{name:title,exact:true});
@@ -168,7 +168,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
     assert.match(await choices.locator(".model-room").textContent(),/left$/);
-    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable input tokens"]);
+    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable context tokens"]);
+    assert.equal(await page.locator("#modelColumns .model-context-unit").innerText(),"tokens");
     assert.match(await page.locator("#modelKeys").textContent(),/Tab to a model for limits/);
     await page.locator("#modelLimitHeading").click();
     const sampleInput=page.locator("#sampleInput");
@@ -211,7 +212,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#modelSearch").focus();
     assert.equal(await capacityDetail.textContent(),expectedDetail,"The capacity stays attributed after focus leaves the model");
     await choice.focus();
-    assert.match(await page.locator("#modelDraftEstimate").innerText(),/This draft · ~.+ tokens/);
+    assert.match(await page.locator("#modelDraftEstimate").innerText(),/Draft · ~.+ tokens/);
+    assert.ok(await page.locator(".model-results #modelCollapse").isVisible());
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     assert.ok(await page.locator("#modelDraftEstimate").evaluate(node=>node.getBoundingClientRect().bottom<=document.querySelector("#modelColumns").getBoundingClientRect().top));

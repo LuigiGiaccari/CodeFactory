@@ -1936,6 +1936,8 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   update([usd]);
   assert.equal(ui.get("insightCost").textContent,"USD 0.805 / 5");
   assert.equal(ui.get("usageSpendingShare").textContent,"16.1%");
+  assert.equal(ui.get("usageRemaining").textContent,"USD 4.195 left");
+  assert.equal(ui.get("usageRemaining").hidden,false);
   assert.equal(ui.get("usageSpendingShare").hidden,false);
   assert.equal(meter["aria-valuetext"],"USD 0.805 of USD 5 · 16.1%");
   assert.equal(meter.value,.161);
@@ -1943,12 +1945,15 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   assert.equal(ui.get("usageCostDetails").hidden,true);
   update([usd,eur,unknown]);
   assert.equal(meter.value,.161);
+  assert.equal(ui.get("usageRemaining").hidden,true);
   assert.equal(ui.get("usageCostDetails").hidden,false);
   assert.match(ui.get("usageCostDetails").textContent,/EUR 12 estimated.*USD 0.805 reported.*1 unpriced call/);
   update([eur],{currency:"EUR",amount:10});
   assert.equal(meter.value,1);
   assert.equal(meter.dataset.reached,"true");
   assert.equal(ui.get("usageSpendingShare").textContent,"120%");
+  assert.equal(ui.get("usageRemaining").textContent,"~EUR 2 over limit");
+  assert.equal(ui.get("usageRemaining").hidden,false);
   assert.match(meter["aria-valuetext"],/~EUR 12 of EUR 10 · 120%/);
   update([unknown]);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);

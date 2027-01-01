@@ -52,7 +52,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await prompt.fill("Compare berth plans.\nUse the second worksheet.");
     await tab("Compare berth plans.").waitFor();
     await prompt.fill("");
-    await peer.getByRole("tab",{name:"New conversation",exact:true}).waitFor();
+    await peer.getByRole("tab",{name:"New chat",exact:true}).waitFor();
     await prompt.fill(title+"\n");
     await tab(title).waitFor();
     const active=target=>target.waitForFunction(()=>{

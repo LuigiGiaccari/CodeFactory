@@ -55,9 +55,11 @@ function createTreeMenu(by) {
     const rect = trigger.getBoundingClientRect();
     const {edge,up,room,pane} = verticalSpace(rect);
     menu.style.maxHeight=room+"px";
+    const alignRow=trigger!==root && rect.width>=220 && rect.width<=340;
+    menu.style.width=alignRow ? rect.width+"px" : "";
     const w = menu.offsetWidth, h = menu.offsetHeight;
     const y = up ? edge-h : edge;
-    const x = trigger===root ? rect.right-w : Math.min(pane.right-w-4,Math.max(pane.left+4,rect.left));
+    const x = trigger===root || alignRow ? rect.right-w : Math.min(pane.right-w-4,Math.max(pane.left+4,rect.left));
     menu.style.left = clamp(x,innerWidth-w)+"px";
     menu.style.top = clamp(y,innerHeight-h)+"px";
     positionSubmenu();
@@ -71,7 +73,7 @@ function createTreeMenu(by) {
     const rect = submenu.previousElementSibling.getBoundingClientRect();
     if (submenu.id==="treeMenu-paths") {
       const room=left ? rect.left : innerWidth-rect.right;
-      submenu.style.maxWidth=Math.min(innerWidth-gap*2,Math.max(240,room-gap))+"px";
+      submenu.style.maxWidth=Math.min(340,innerWidth-gap*2,Math.max(240,room-gap))+"px";
     }
     const w = submenu.offsetWidth, h = submenu.offsetHeight;
     const x = left ? rect.left-w : rect.right;
@@ -122,10 +124,17 @@ function createTreeMenu(by) {
           button.setAttribute("aria-label",label);
           caption.textContent=command==="relative" ? "Relative" : "Full";
           const path=document.createElement("small");
-          // Let the browser wrap at folder boundaries while retaining the
-          // literal path for copying and for the focused command's description.
-          for (const part of sample.split(/(?<=[\\/])/)) path.append(part,document.createElement("wbr"));
-          path.title=sample;
+          // Keep the root and the last two components readable. The actual
+          // path remains available to keyboard users and is copied verbatim.
+          const parts=sample.split(/(?<=[\\/])/);
+          if (parts.length>3) {
+            const middle=document.createElement("bdi");
+            middle.textContent=parts.slice(1,-2).join("");
+            const tail=document.createElement("em");
+            tail.textContent=parts.slice(-2).join("");
+            path.append(parts[0],middle,tail);
+          } else path.textContent=sample;
+          button.title=sample;
           button.setAttribute("aria-description",sample);
           caption.append(path);
         }

@@ -443,13 +443,20 @@ if (typeof document !== "undefined") (() => {
           // Keep the original argument list independently selectable and copyable.
           detail.hidden=!expand;
           if (expand) {
-            const height=chat.clientHeight;
-            card.scrollIntoView({block:"nearest"});
-            // The first scroll can reveal Jump to latest, reducing the reading area.
-            requestAnimationFrame(()=>{
-              if (chat.clientHeight<height && card.isConnected && !detail.hidden)
-                card.scrollIntoView({block:"nearest"});
-            });
+            const reveal=()=>{
+              if (!card.isConnected || detail.hidden) return;
+              const viewport=chat.getBoundingClientRect(), row=card.getBoundingClientRect();
+              // Keep the command in view first. Include the next complete line
+              // when possible, accounting for the gap before the next reply.
+              const next=owner.querySelector(":scope > .turn-body") || card.nextElementSibling;
+              const line=next && (parseFloat(getComputedStyle(next).lineHeight) || 24);
+              const end=next ? Math.max(row.bottom,next.getBoundingClientRect().top+line) : row.bottom;
+              const bottom=end-row.top<=viewport.height ? end : row.bottom;
+              chat.scrollTop+=Math.min(row.top-viewport.top,Math.max(0,bottom-viewport.bottom));
+            };
+            reveal();
+            // Jump to latest can take a line after the first scroll.
+            requestAnimationFrame(reveal);
           }
         });
         const open=document.createElement("button");
@@ -483,6 +490,14 @@ if (typeof document !== "undefined") (() => {
               if (leaf>0) slice.dataset.leaf=segment.slice(leaf);
             }
             slice.append(literal);
+            if (index===0 && segment) {
+              // A partial prefix can join two unrelated folder names. Leave
+              // the literal in the layout to measure it again when resized.
+              slice.dataset.omission="…"+(segment.match(/[\\/]$/)?.[0] || "");
+              new ResizeObserver(()=>{
+                slice.toggleAttribute("data-omitted",literal.offsetWidth>slice.clientWidth);
+              }).observe(slice);
+            }
             target.append(slice);
           }
         } else target.textContent=targetText;

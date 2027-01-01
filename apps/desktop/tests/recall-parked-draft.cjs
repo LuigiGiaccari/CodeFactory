@@ -128,10 +128,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.ok(await historyDialog.getByRole("button",{name:"Copy Markdown",exact:true}).isVisible());
     const back=page.getByRole("button",{name:"Back to history",exact:true});
     assert.ok(await back.evaluate(button=>button===document.activeElement && button.parentElement.contains(document.getElementById("historyHeading"))));
-    assert.match(await page.locator("#historyHeading").textContent(),/^Original exchange · #\d+$/);
+    assert.equal(await page.locator("#historyHeading").textContent(),"Original exchange");
+    assert.match(await page.locator("#exchangeTurn").textContent(),/^Turn \d+$/);
     assert.ok(await page.locator("#promptHistoryDialog .checkout-heading #exchangeInChat").isVisible());
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
-    assert.ok(await page.getByRole("button",{name:"Quote question",exact:true}).isVisible());
+    assert.ok(await page.getByRole("button",{name:"Quote prompt",exact:true}).isVisible());
     assert.ok(await page.locator("#exchangeCopyPrompt, #exchangeCopy").evaluateAll(buttons=>{
       const [question,reply]=buttons.map(button=>button.getBoundingClientRect());
       return buttons.length===2 && buttons.every(button=>button.querySelector('use[href="#cf-icon-copy"]')) &&

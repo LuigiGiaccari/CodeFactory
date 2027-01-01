@@ -15,12 +15,12 @@ function actPermissionControls(by, post) {
   const values = () => Object.fromEntries(categories.map(([key,input])=>[key,input.checked]));
   const reset = document.createElement("button");
   reset.type="button";
-  reset.textContent="Ask every time";
+  reset.textContent=segmented ? "Set all to Ask" : "Ask every time";
   reset.id="permissionReset";
   if (segmented) {
     const effect=document.createElement("small");
     effect.textContent="Confirm each action";
-    reset.setAttribute("aria-label","Ask every time");
+    reset.setAttribute("aria-label","Set all to Ask");
     reset.append(effect);
     by("permissionPresets").prepend(reset);
   }
@@ -35,17 +35,25 @@ function actPermissionControls(by, post) {
     title.textContent="Compare this chat and defaults";
     compare.append(title,document.createElement("table"));
     fields.after(compare);
+    let returnScroll=0;
+    title.addEventListener?.("click",()=>{
+      if (!compare.open) returnScroll=compare.parentElement.scrollTop;
+    });
     compare.ontoggle=()=>{
       title.textContent=compare.open?"Back to permission settings":"Compare this chat and defaults";
-      if (!compare.open) return;
+      const body=compare.parentElement;
+      if (!compare.open) {
+        if (dialog.open && dialog.dataset.review===undefined && document.activeElement===title) {
+          body.scrollTop=returnScroll;
+          title.focus({preventScroll:true});
+        }
+        return;
+      }
       dialog.removeAttribute("data-review");
       const compact=by("reviewPermissions");
       if (compact) compact.textContent="Review changes";
-      // Keep column labels visible whenever the whole table fits beside the fixed footer.
-      const first=compare.querySelector("tr[data-difference]") || compare.querySelector("tr:nth-child(2)");
-      const body=compare.closest(".decision-body");
-      const target=body && compare.offsetHeight>body.clientHeight && first ? first : compare;
-      target.scrollIntoView({block:"nearest"});
+      body.scrollTop=0;
+      title.focus({preventScroll:true});
     };
   }
   const restore=review && document.createElement("button");
@@ -236,6 +244,8 @@ function actPermissionControls(by, post) {
     if (segmented) {
       reset.setAttribute("aria-pressed",String(count===0));
       by("permissionCount").textContent=(count && !full.checked ? "Custom · " : "")+count+" automatic · "+(categories.length-count)+" ask";
+      const bulkScope=by("permissionBulkScope");
+      if (bulkScope) bulkScope.textContent="All "+categories.length+" actions · "+(scope.value==="conversation"?"This chat":"New chat defaults");
       for (const [key,input] of categories) {
         by(input.id+"Ask").checked=!input.checked;
         input.closest?.(".permission-row")?.toggleAttribute("data-changed",input.checked!==previous[key]);

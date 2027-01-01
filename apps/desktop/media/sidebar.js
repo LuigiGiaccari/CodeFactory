@@ -191,8 +191,11 @@
     return available<readingWidth+2*36; // --workbench-gutter caps at 36px on each side.
   }
   window.addEventListener("resize",()=>{
-    if (projectTool==="browser" && browserRail!==needsBrowserRail()) updateLayout();
+    if (projectTool==="browser" && browserRail!==needsBrowserRail() || projectTool==="replyDetail") updateLayout();
   });
+  new ResizeObserver(()=>{
+    if (projectTool==="replyDetail" && drawer.hasAttribute("data-reading")!==replyOverlay()) updateLayout();
+  }).observe(by("workspaceSidebar"));
   const treeSplit = createFileTreeSplit(fileTree,by("fileTreeDivider"),fileReader);
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
@@ -559,19 +562,22 @@
   let detailOrigin;
   by("chat").addEventListener("open-reply-detail", event => {
     setProjectTool("replyDetail");
+    detailOrigin?.setAttribute("aria-expanded","false");
     detailOrigin = event.target;
+    detailOrigin.setAttribute("aria-expanded","true");
     by("replyDetailTitle").textContent = event.detail.title;
     detailBody.replaceChildren();
     event.detail.render(detailBody);
     updateLayout();
     detailBody.scrollTop = 0;
-    detailBody.focus({preventScroll:true});
+    by("replyDetailTitle").focus({preventScroll:true});
   });
   // Links inside a reply's reading view use the originating chat's normal handlers.
   for (const type of ["open-chat-file","open-chat-link","open-chat-citation"])
     detailBody.addEventListener(type, event => {
       if (detailOrigin?.isConnected) detailOrigin.dispatchEvent(new CustomEvent(type,{bubbles:true,detail:event.detail}));
     });
+  by("backToReply").onclick = () => closeProjectTool(true);
   by("showDetailInChat").onclick = () => {
     const origin = detailOrigin;
     closeProjectTool(true);
@@ -711,8 +717,16 @@
   function diffReaderOpen() {
     return projectTool === "diffs" && (compactDiff() || expandDiff.getAttribute("aria-pressed") === "true");
   }
+  // Evaluate the split without measuring the overlay itself. Sidebar dragging,
+  // zoom and switching to a single pane must not change the stored pane width.
+  function replyOverlay() {
+    if (projectTool !== "replyDetail") return false;
+    const available = innerWidth - by("workspaceSidebar").offsetWidth - by("projectToolRail").offsetWidth;
+    const detailWidth = Math.min(540, Math.max(320, innerWidth * .32));
+    return narrow.matches || available - detailWidth < 26 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  }
   function toolOverlays() {
-    return projectTool && (diffReaderOpen() || narrow.matches);
+    return projectTool && (diffReaderOpen() || replyOverlay() || narrow.matches);
   }
   expandDiff.onclick = () => {
     const expand = expandDiff.getAttribute("aria-pressed") !== "true";
@@ -736,6 +750,7 @@
       by("linkedFilePath").textContent = "";
     }
     if (projectTool === "replyDetail" && name !== "replyDetail") {
+      detailOrigin?.setAttribute("aria-expanded","false");
       detailBody.replaceChildren();
       detailOrigin = undefined;
     }
@@ -874,7 +889,9 @@
     document.body.classList.toggle("side-collapsed", !expanded);
     document.body.classList.toggle("side-rail-only",compactSideTool() && expanded);
     document.body.classList.toggle("compact-diff",compactDiff());
-    drawer.toggleAttribute("data-reading",diffReaderOpen());
+    const singleReply = replyOverlay();
+    drawer.toggleAttribute("data-reading",diffReaderOpen() || singleReply);
+    by("backToReply").hidden = !singleReply;
     expandDiff.hidden = compactDiff();
     updateFileFocusControls();
     by("sideScrim").hidden = !expanded || !narrow.matches;
@@ -885,7 +902,7 @@
       fileReader.hidden = true;
       setDocked(false);
     }
-    document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || diffReaderOpen() || (!!projectTool && narrow.matches);
+    document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || singleReply || diffReaderOpen() || (!!projectTool && narrow.matches);
     fileReader.inert = header.inert || (!!toolOverlays() && !drawer.contains(fileReader));
     by("centralTabs").inert = header.inert;
     by("projectToolRail").inert = header.inert;
@@ -955,7 +972,7 @@
     if (!by("projectContents").hidden && by("projectContents").contains(event.target)) {
       event.preventDefault();
       projectPane.closeDetail(true);
-    } else if ((diffOrigin || narrow.matches) && drawer.contains(event.target)) {
+    } else if ((diffOrigin || narrow.matches || projectTool==="replyDetail") && drawer.contains(event.target)) {
       event.preventDefault();
       closeProjectTool(true);
     } else if (!fileReader.hidden && !fileReader.inert) {
@@ -2472,6 +2489,7 @@
       total.className = "side-match-total";
       total.textContent = countLabel;
       total.dataset.count=String(count);
+      total.setAttribute("aria-label",countLabel);
       total.title=countLabel;
       if (!grouped || count>1) item.append(total);
       for (const hit of group.matches) if (hit.snippet.streams) {
@@ -2882,7 +2900,9 @@
       setConversationTitle(text,name,prefixes.get(name),captions.get(name));
       const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
-      showSidebarStatus(row,{...session,...status,updatedAt:session.updatedAt},draftHelp,hierarchy.pinLocation(session));
+      const failed=hierarchy.reviewInfo(status).commands ||
+        (current && status.outcome==="complete" && by("chat").querySelectorAll(".work-command[data-failure-status]").length);
+      showSidebarStatus(row,{...session,...status,commandFailed:failed,updatedAt:session.updatedAt},draftHelp,hierarchy.pinLocation(session));
       row.querySelector(".side-row-status").classList.toggle("side-open-here",!!current && !!status.currentWindow);
       if (current && status.currentWindow) row.setAttribute("aria-description","Open here · "+row.getAttribute("aria-description"));
       conversationMenu.update(item.lastElementChild,session);
@@ -3058,7 +3078,7 @@
     searchFilters.setAttribute("aria-expanded",String(show));
   }
   searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
-  by("sideFiltersDone").onclick=()=>{showSearchFilters(false);searchFilters.focus();};
+  by("closeChatFilters").onclick=by("sideFiltersDone").onclick=()=>{showSearchFilters(false);searchFilters.focus();};
   document.addEventListener("pointerdown",event=>{
     if (floatingFilters.matches && !searchOptions.hidden && !searchOptions.contains(event.target) &&
         !searchFilters.contains(event.target) && !event.target.closest("dialog")) showSearchFilters(false);
@@ -3352,6 +3372,7 @@
       locked ? "Wait for the current turn to finish." : addingSelection ? "Attaching the selection…" :
       !previewId || !conversationKey || !selectedRows ? "Select lines in a file first." : valid ? "" : message;
     attachHighlighted.disabled = Boolean(reason);
+    attachHighlighted.hidden = by("attachHighlightDetail").hidden = !previewId || !selectedRows;
     attachHighlighted.dataset.unavailableReason = reason;
     attachHighlighted.dataset.selectionLabel = label;
     by("attachHighlightDetail").textContent = reason || label;
@@ -4255,6 +4276,7 @@
       mark.type="button";
       mark.dataset.kind=kind;
       mark.dataset.line=line;
+      if (deletion) mark.setAttribute("data-deletion","");
       if (end) mark.dataset.end=end;
       const label=(kind==="staged" ? "Staged" : "Unstaged")+" · "+(deletion ?
         (line>previewLines.last ? "Deletion at end of file" : "Deletion before line "+line) :
@@ -4292,7 +4314,10 @@
         const jump=document.createElement("button");
         jump.type="button";
         if (only) {
-          const location=Number(only.dataset.line)>previewLines.last ? "EOF" : "L"+only.dataset.line;
+          const {line,end}=only.dataset;
+          const location=only.hasAttribute("data-deletion") ?
+            (Number(line)>previewLines.last ? "Deleted at EOF" : "Deleted before L"+line) :
+            "L"+line+(end && end!==line ? "–"+end : "");
           jump.textContent=(kind==="staged" ? "Staged" : "Unstaged")+" · "+location;
           jump.title="Jump to "+only.title;
         } else {
@@ -4861,11 +4886,14 @@
     return draftItems.flatMap(item=>{
       const source=item.coverage || item.partial || item.excerpt || item.diffSource;
       if ((source?.repository || "")!==treeRepository || (source?.path || item.workspacePath || item.sourcePath)!==path) return [];
+      const patch=item.diffSource && diffChipNames([item]).get(item.id);
+      if (patch) return [{icon:"diff",description:patch.stage+" · "+patch.location}];
       const revision=source?.revision;
       const range=source?.lines;
       const location=range?.length ? (range.length===1 ? "line "+range[0] : "lines "+range[0]+"–"+range.at(-1))
         : item.label || item.name || path;
-      return [location+(revision ? " · version "+revision.slice(0,8) : "")];
+      return [{icon:item.kind==="selection" ? "file-code" : "paperclip",
+        description:location+(revision ? " · version "+revision.slice(0,8) : "")}];
     });
   }
   function markEdited(row) {
@@ -4895,12 +4923,15 @@
     const inChat = !treeRepository && chatEdits.has(path);
     const attached=attachedInTree(path);
     const clip=row.querySelector(".tree-attached");
-    if (attached.length && !clip) {
-      const glyph=sidebarGlyph("icon-paperclip");
+    const icon=attached.find(entry=>entry.icon==="diff")?.icon || attached[0]?.icon;
+    if (icon && clip?.dataset.attachment!==icon) {
+      clip?.remove();
+      const glyph=sidebarGlyph("icon-"+icon);
+      glyph.dataset.attachment=icon;
       glyph.classList.add("tree-attached");
       row.querySelector(".tree-entry-name").after(glyph);
     } else if (!attached.length) clip?.remove();
-    const description=attached.length ? path+" · Attached to draft · "+attached.join(", ") : path;
+    const description=attached.length ? path+" · Attached to draft · "+attached.map(entry=>entry.description).join(", ") : path;
     row.title=description;
     if (row===document.activeElement) by("treeFocusPath").textContent=description;
     if (!kinds.length && !inChat) {

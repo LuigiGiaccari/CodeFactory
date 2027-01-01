@@ -510,7 +510,11 @@
     // Highlight the original text node so matching part of a word never splits its accessible name.
     const text = label.toLowerCase();
     for (const term of terms) {
-      for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) {
+      const word=/[\p{L}\p{N}_]/u;
+      const whole=at=>!word.test(text[at-1] || "") && !word.test(text[at+term.length] || "");
+      const matches=[];
+      for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) matches.push(at);
+      for (const at of matches.some(whole) ? matches.filter(whole) : matches) {
         const range = new Range();
         range.setStart(name.firstChild,at);
         range.setEnd(name.firstChild,at+term.length);
@@ -521,6 +525,8 @@
     const descriptions = [];
     const title=by("sessions").selectedOptions[0]?.textContent || "New chat";
     const scopeHint={
+      ...(terms.some(term=>!text.includes(term) && /^(?:file|files|filename|path)$/.test(term)) &&
+        {sideFindFile:"Find a file",sideFindText:"Search inside files"}),
       ...(["pinCurrent","renameChat","deleteChat","troubleshoot","exportChat"].includes(requestedAction()) && {[requestedAction()]:"This chat · "+title}),
       startAsk:"Ask mode for this chat · Read only until you switch modes",
       startAct:"Act in this chat · "+by("actPermissions").textContent.trim(),

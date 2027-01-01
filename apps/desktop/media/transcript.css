@@ -195,6 +195,8 @@
 @media (max-width:760px) { #transcriptFind:not([hidden]) { width:calc(100% - 16px) } }
 #chat ::highlight(transcript-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #chat ::highlight(transcript-current) { color:HighlightText; background:Highlight }
+#chat .reply-markdown p.balanced-reply { text-wrap:balance }
+#chat .reply-unit { white-space:nowrap }
 #chat .chat-turn {
   min-width: 0;
   margin: 0;
@@ -282,7 +284,11 @@
 #chat .expanded-table .table-toolbar .table-step + .table-step { margin-inline-end:8px }
 #chat .expanded-table .table-toolbar { justify-content:flex-start; gap:5px }
 #chat .expanded-table .table-toolbar .table-step + .table-step + button { border-inline-start:1px solid var(--side-edge) }
-#chat .expanded-table .table-more-menu { position-area:bottom span-left; position-try-fallbacks:flip-block, flip-inline, flip-block flip-inline }
+#chat .expanded-table .table-more-menu:popover-open {
+  position-area:bottom span-left; display:flex; flex-wrap:wrap; align-items:center;
+  justify-content:flex-end; max-width:calc(96vw - 42px); box-shadow:none;
+}
+#chat .expanded-table .table-more-menu button { width:auto }
 #chat .expanded-table .table-more-menu small { color:var(--secondary); padding:4px 8px }
 #chat .expanded-table .table-toolbar .transcript-copy:not([hidden]) { margin-inline-start:auto }
 #chat .expanded-table .table-toolbar .side-small { font:500 var(--type-meta) var(--ui); padding:3px 8px; min-height:26px }
@@ -335,11 +341,11 @@
 }
 #chat .reply-table td:first-child { background:var(--canvas) }
 #chat .reply-table [data-column-group] { border-inline-start:1px solid color-mix(in srgb,var(--secondary) 45%,var(--canvas)) }
-#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match],[data-find-row]) td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { border-bottom-color:color-mix(in srgb,var(--accent) 55%,var(--canvas)) }
-#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match],[data-find-row]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
 #chat .expanded-table .reply-table tbody tr:not([data-picked]) td { background:var(--canvas) }
-#chat .reply-table tbody tr:has(td[data-verdict="review"]):not(:hover,:focus-within,[data-table-match],[data-picked]) td {
+#chat .reply-table tbody tr:has(td[data-verdict="review"]):not(:hover,:focus-within,[data-table-match],[data-find-row],[data-picked]) td {
   background:color-mix(in srgb,light-dark(#a9640e,#f6cb86) 9%,var(--canvas));
 }
 #chat .expanded-table .reply-table tbody tr[data-picked] td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
@@ -362,6 +368,12 @@
 #chat .turn-body > .reply-table .table-step + .table-step { margin-inline-end:auto }
 #chat .reply-table td:has(> .table-date) { white-space:nowrap; font-weight:500; font-variant-numeric:tabular-nums }
 #chat .reply-table td > .table-date { font-weight:400; color:var(--secondary) }
+#chat table[data-shared-date] .table-date {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+#chat .reply-table .changed-digit {
+  font-weight:700; text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:.18em;
+}
 #chat .table-range .ui-icon { margin-inline-end:3px; vertical-align:middle; color:var(--accent) }
 #chat .table-step {
   display:none; padding:0; width:28px; height:26px; place-items:center;
@@ -447,26 +459,38 @@
 :is(#chat,#replyDetailBody) .reply-file:hover {
   text-decoration-thickness: 2px;
 }
-#chat .reply-file.reply-detail-link {
-  display:flex; align-items:baseline; gap:.4em; max-width:100%;
-  margin-block:.3em; font-weight:500;
+#chat .reply-detail-link {
+  display:flex; align-items:center; gap:9px; justify-self:start;
+  width:min(30rem,calc(100% - 15px - .55rem)); min-height:38px; padding:7px 11px;
+  border:1px solid var(--side-edge); border-radius:7px; background:var(--field);
+  color:var(--text); font:500 var(--type-control)/1.4 var(--ui); text-align:start;
 }
-#chat .reply-detail-link .ui-icon { flex:none; width:1em; height:1em; align-self:center }
-#chat .code-block {
+#chat .reply-detail-link:hover { background:var(--hover) }
+#chat .reply-detail-link[aria-expanded=true] { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
+#chat .reply-detail-link .ui-icon { flex:none; width:16px; height:16px; color:var(--accent) }
+#chat .detail-label { overflow-wrap:anywhere; flex:1 }
+#chat .detail-meta { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#chat .reply-detail-link .disclosure-arrow { flex:none; transform:rotate(-45deg); color:var(--accent) }
+#chat .reply-detail-link[aria-expanded=true] .disclosure-arrow { transform:rotate(45deg) }
+#replyDetailBody .reply-table { overflow:auto }
+#replyDetailBody .reply-table table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+#replyDetailBody .reply-table :is(td,th) { border:0; border-bottom:1px solid var(--side-edge); padding:.48em .55em }
+#replyDetailBody .reply-table th { background:var(--field); font-weight:600 }
+:is(#chat,#replyDetailBody) .code-block {
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--side-edge);
   border-radius: 8px;
   background: light-dark(#f1f5f8,#141c20);
 }
-#chat .code-block pre code { font:400 .875rem/1.55 var(--mono) }
+:is(#chat,#replyDetailBody) .code-block pre code { font:400 .875rem/1.55 var(--mono) }
 /* Let long source lines use the same extra space as wide tables. Short
    snippets stay aligned with the rest of the answer. */
 #chat .turn-body > .code-block:not(.single-line-code) {
   width:max-content; min-width:100%; justify-self:unsafe center;
   max-width:max(100%,calc(100cqi - 2 * var(--workbench-gutter)));
 }
-#chat .code-toolbar {
+:is(#chat,#replyDetailBody) .code-toolbar {
   display: flex;
   align-items: center;
   gap: .6rem;
@@ -476,8 +500,8 @@
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
-#chat .code-language { margin-right: auto; overflow-wrap: anywhere; font-weight:600; color:var(--text) }
-#chat .copy-feedback { flex: none }
+:is(#chat,#replyDetailBody) .code-language { margin-right: auto; overflow-wrap: anywhere; font-weight:600; color:var(--text) }
+:is(#chat,#replyDetailBody) .copy-feedback { flex: none }
 #chat :is(.reply-actions,.prompt-actions) {
   display: flex;
   flex-wrap: wrap;
@@ -487,12 +511,12 @@
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
-#chat :is(.reply-actions,.prompt-actions,.code-toolbar) .transcript-copy {
+:is(#chat,#replyDetailBody) :is(.reply-actions,.prompt-actions,.code-toolbar) .transcript-copy {
   display: inline-flex;
   align-items: center;
   gap: .3rem;
 }
-#chat :is(.reply-actions,.prompt-actions,.code-toolbar) .ui-icon { width: .95rem; height: .95rem }
+:is(#chat,#replyDetailBody) :is(.reply-actions,.prompt-actions,.code-toolbar) .ui-icon { width: .95rem; height: .95rem }
 #chat .prompt-actions { margin:0 0 0 auto; gap:.3rem }
 #chat .reply-heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; margin-bottom:.1rem }
 #chat .reply-heading :is(.turn-author,.reply-actions) { margin:0 }
@@ -559,11 +583,11 @@
   border: 1px solid transparent;
 }
 #chat .transcript-copy:hover { color: var(--text); background: var(--hover) }
-#chat .code-toolbar .transcript-copy {
+:is(#chat,#replyDetailBody) .code-toolbar .transcript-copy {
   color:var(--text); font-weight:500; border-color:var(--side-edge);
   border-radius:5px; min-height:1.625rem;
 }
-#chat .code-toolbar .transcript-copy:hover { border-color:var(--border) }
+:is(#chat,#replyDetailBody) .code-toolbar .transcript-copy:hover { border-color:var(--border) }
 #chat .table-toolbar {
   position: sticky;
   left: 0;
@@ -603,9 +627,12 @@
 #chat .expanded-table tr[data-pinned-source] { outline:2px dashed var(--accent); outline-offset:-2px }
 #chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(4em,27%) minmax(0,1fr) auto }
 #chat .table-record dl button { align-self:center; font-size:var(--type-meta); min-height:24px; padding:2px 6px }
-#chat .table-record .record-controls { justify-content:flex-start; font-variant-numeric:tabular-nums }
+#chat .table-record .record-controls {
+  position:relative; padding-inline-end:38px; justify-content:flex-start; font-variant-numeric:tabular-nums;
+}
+#chat .table-record .record-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px }
 #chat .record-controls button { min-height:30px; padding:4px 7px; font-size:var(--type-meta) }
-#chat .record-controls .record-close { margin-inline-start:auto }
+#chat .record-controls .record-close { position:absolute; inset-inline-end:0; top:0 }
 #chat .record-controls .ui-icon, #chat .copy-field .ui-icon { width:16px; height:16px }
 #chat .record-controls .copy-feedback:empty { display:none }
 #chat .record-controls .record-field-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
@@ -628,6 +655,13 @@
 #chat .expanded-table th[aria-sort]:is(:focus-visible,:hover)::after { opacity:1 }
 #chat .expanded-table th[aria-sort="ascending"]::after { content:" ↑" / ""; color:var(--accent); opacity:1 }
 #chat .expanded-table th[aria-sort="descending"]::after { content:" ↓" / ""; color:var(--accent); opacity:1 }
+#chat .reply-table th[data-shared-date]::after {
+  display:block; content:attr(data-shared-date) var(--date-sort,""); opacity:1;
+  color:var(--secondary); font:500 var(--type-meta) var(--ui); white-space:nowrap;
+}
+#chat .reply-table th[data-shared-date][aria-sort] { --date-sort:" ↕" }
+#chat .reply-table th[data-shared-date][aria-sort="ascending"] { --date-sort:" ↑" }
+#chat .reply-table th[data-shared-date][aria-sort="descending"] { --date-sort:" ↓" }
 #chat .expanded-table th:is([aria-sort="ascending"],[aria-sort="descending"]) { color:var(--accent); box-shadow:inset 0 -2px var(--accent) }
 #chat .table-sort-order { font:500 var(--type-meta) var(--ui); color:var(--accent); overflow-wrap:anywhere }
 #chat .table-sort-order:empty { display:none }
@@ -653,7 +687,7 @@
     #chat .reply-table:not(:hover,:focus-within,:has(:popover-open)) .table-toolbar .transcript-copy { opacity: 0 }
   }
 }
-#chat .code-block pre {
+:is(#chat,#replyDetailBody) .code-block pre {
   padding: .65rem .8rem;
   margin: 0;
   overflow-x: auto;
@@ -708,7 +742,7 @@
 #chat .code-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
 @media (forced-colors: active) {
   #chat .reply-file { color: LinkText }
-  #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }
+  #chat .chat-turn[data-role="user"], :is(#chat,#replyDetailBody) .code-block { border: 1px solid CanvasText }
   #chat .transcript-copy { border-color: ButtonText }
 }
 
@@ -735,6 +769,11 @@
   width: calc(100% - 1.5em); vertical-align: middle;
 }
 #chat .work-count { color: var(--secondary) }
+#chat .work-count .ui-icon { display:none }
+#chat .work-count.compact-count .ui-icon { display:inline-block; vertical-align:middle; margin-inline-end:3px }
+#chat .work-count.compact-count :is(.work-file-unit,.work-detail) {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
 #chat .work-summary-status { flex:none; font:600 var(--type-meta) var(--ui); color:var(--review-error) }
 #chat .work-executable {
   font:500 var(--type-code) var(--mono); max-width:30%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
@@ -871,10 +910,12 @@
 #chat .work-invocation code { min-width:0; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere }
 #chat .work-invocation[aria-expanded=false] code { display:flex; flex:1; white-space:pre; overflow:hidden }
 #chat .work-invocation[aria-expanded=false] code span { min-width:0; overflow:hidden; text-overflow:ellipsis }
-#chat .work-invocation[aria-expanded=false] code span:first-child { flex:none; max-width:48% }
-#chat .work-invocation[aria-expanded=false] code span:last-child { flex:none; max-width:52%; direction:rtl; text-align:left }
+#chat .work-invocation[aria-expanded=false] code span:first-child { flex:0 1 auto; min-width:2ch }
+#chat .work-invocation[aria-expanded=false] code span:last-child {
+  flex:none; max-width:calc(100% - 5ch); direction:rtl; text-align:left;
+}
 #chat .work-invocation[aria-expanded=false] code span:only-child { max-width:100%; direction:ltr }
-#chat .work-invocation[aria-expanded=false] code span:nth-child(2) { min-width:1ch; text-align:center }
+#chat .work-invocation[aria-expanded=false] code span:nth-child(2) { flex-shrink:1000; min-width:1ch; text-align:center }
 #chat .turn-job {
   display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:.3rem .75rem;
   margin:.35rem 0; padding:3px .65rem 3px .3rem; border:1px solid var(--side-edge);
@@ -908,7 +949,11 @@
 #chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary); text-align:left }
 /* Ellipsize the prefix as a single unit instead of exposing half a folder name. */
 #chat .job-target span:first-child bdi { display:inline-block }
-#chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:2ch }
+#chat .job-target span[data-omission] { min-width:2.2ch; position:relative }
+#chat .job-target span[data-omitted] bdi { visibility:hidden }
+#chat .job-target span[data-omitted]::after {
+  content:attr(data-omission) / ""; position:absolute; inset:0; text-align:right;
+}
 #chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100%; color:var(--accent); font-weight:600 }
 #chat .job-target span:last-child { direction:rtl; text-align:left; color:var(--secondary); font-weight:400 }
 #chat .turn-job-detail:not([hidden]) {
@@ -931,7 +976,7 @@
   #chat .turn-job .turn-job-state { min-width:7.25em }
   #chat .turn-job-preview { gap:.5em }
   #chat .turn-job-preview > span { flex-basis:min(13.1ch,48%) }
-  #chat .job-target:has(> span:last-child bdi:not(:empty)) span:first-child { display:none }
+  #chat .turn-job-preview > span:has(+ .job-target) { flex-basis:min(10ch,43%) }
   #chat .job-target [data-leaf] bdi { display:none }
   #chat .job-target [data-leaf]::after { content:"…" attr(data-leaf) / ""; direction:ltr; unicode-bidi:isolate }
 }

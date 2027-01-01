@@ -82,7 +82,7 @@ function sidebarCaptions(titles) {
   for (const [title,options] of tabCaptionOptions(titles,compact)) {
     const pair=options.find(option=>option.split(" ").length===2);
     const distinctive=options.find(option=>!option.includes(" "));
-    const label=pair && (pair.length<=14 || pair.length<=16 && title.toLowerCase().endsWith(pair.toLowerCase())) ? pair : distinctive || pair || options[0];
+    const label=pair && (pair.length<=14 || pair.length<=20 && title.toLowerCase().endsWith(pair.toLowerCase())) ? pair : distinctive || pair || options[0];
     if (label && label.length<title.length) result.set(title,label);
   }
   // A long request often starts with a generic action. Keep its distinguishing
@@ -264,7 +264,8 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       tab.className="side-other-draft";
       button.after(tab);
     }
-    tab.textContent="Draft · Tab "+row.draftTab.number;
+    tab.replaceChildren(sidebarStatusGlyph("draft"),String(row.draftTab.number));
+    tab.setAttribute("aria-label","Draft · Tab "+row.draftTab.number);
     tab.title="Switch to the unsent draft in tab "+row.draftTab.number;
     tab.onclick=async()=>{
       try {
@@ -285,7 +286,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const needsReview = needsConversationReview(row);
   const reviewHint = needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
   const extraDraft = symbol!=="draft" && !!(draftHelp || row.hasDraft || row.firstDraft);
-  const signature = JSON.stringify([symbol,label,extraDraft,reviewHint,row.updatedAt,time]);
+  const warning=row.commandFailed && row.outcome==="complete" ? "Reply complete · "+row.commandFailed+
+    (row.commandFailed===1 ? " command failed" : " commands failed") : "";
+  const signature = JSON.stringify([symbol,label,extraDraft,reviewHint,row.updatedAt,time,warning]);
   if (meta.dataset.signature !== signature) {
     const parts = [];
     if (time) {
@@ -307,16 +310,20 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     const status = document.createElement("span");
     status.className = "side-row-status";
     status.dataset.label = label;
-    status.append(sidebarStatusGlyph(symbol));
+    if (warning) {
+      status.dataset.label=warning;
+      status.classList.add("command-warning");
+      status.append(sidebarGlyph("icon-command-error"));
+    } else status.append(sidebarStatusGlyph(symbol));
     meta.replaceChildren(...parts,status);
     meta.dataset.signature = signature;
   }
   const draftDetail = draftHelp || (extraDraft ? "Unsent draft" : "");
   const description = draftDetail && symbol!=="draft" ? label+" · "+draftDetail : draftDetail || label;
   const reviewDescription=needsReview && (description===reviewLabels[row.outcome] ? "Needs review" : reviewHint);
-  button.setAttribute("aria-description",[description,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
+  button.setAttribute("aria-description",[description,warning,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
-  else button.title = [button.getAttribute("aria-label"),label,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
+  else button.title = [button.getAttribute("aria-label"),label,warning,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
 }
 
@@ -2321,6 +2328,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   }
   let reviewSelection;
   const queue=by("reviewQueue");
+  const visibleReview=new IntersectionObserver(([entry])=>{
+    if (entry.target.isConnected) by("reviewSubject").classList.toggle("in-queue",entry.isIntersecting);
+  },{root:queue});
   // Keep the entire current row clear of the controls. Snap to whole rows
   // only on entry or a layout change, never while the user is scrolling.
   function revealReview() {
@@ -2616,15 +2626,16 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       heading.className = "attention-title";
       if (row.reviewPosition) {
         const marker=document.createElement("strong");
-        marker.textContent=(row.reviewNext ? "Next · " : "")+"#"+row.reviewPosition+(row.wraps ? " ↻" : "");
+        marker.textContent=(row.reviewNext ? "Next" : "#"+row.reviewPosition)+(row.wraps ? " ↻" : "");
         marker.title="Review position "+row.reviewPosition+(row.wraps ? " · after wrapping to the top" : "");
         marker.className="review-next-label";
         heading.append(marker);
       }
       heading.prepend(name);
-      const outcome=sidebarStatusGlyph(conversationStatus(row,false)[0]);
+      const outcome=row.commandFailed && kind(row)==="complete" ? sidebarGlyph("icon-command-error") : sidebarStatusGlyph(conversationStatus(row,false)[0]);
       if (row.commandFailed && kind(row)==="complete") {
-        open.setAttribute("aria-description","Reply complete · "+open.getAttribute("aria-description"));
+        outcome.classList.add("command-warning");
+        open.setAttribute("aria-description","Reply complete · "+row.commandFailed+(row.commandFailed===1 ? " command failed" : " commands failed"));
       }
       heading.append(outcome);
       if (draft) heading.append(sidebarStatusGlyph("draft"));
@@ -2788,6 +2799,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const previousCurrent=attentionList.querySelector('[aria-current=true]')?.closest("li")?.dataset.key;
     attentionList.replaceChildren(fragment);
     const reviewItem=attentionList.querySelector('[aria-current=true]')?.closest("li");
+    visibleReview.disconnect();
+    by("reviewSubject").classList.toggle("in-queue",!!reviewItem);
+    if (reviewItem) visibleReview.observe(reviewItem);
     if (reviewItem && !focusKey && (previousCurrent!==reviewItem.dataset.key || reviewSelection!==selection)) {
       requestAnimationFrame(revealReview);
     }
@@ -3010,7 +3024,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       const skipped=source==="filter" && temporaryRule?.reviewGroup && skippedReviews.has(skipKey(row));
-      showSidebarStatus(open,row,"",skipped ? "Skipped · still pending" : ["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
+      const state=commandStates.get(activityKey(row));
+      showSidebarStatus(open,state?.revision===row.updatedAt && state?.failed ? {...row,commandFailed:state.failed} : row,"",skipped ? "Skipped · still pending" : ["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
       if (row.archived) {
         open.setAttribute("aria-label","Preview archived chat "+title);
         open.title="Read only · "+title;
@@ -3171,6 +3186,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     return {projectId,projects,sections:[...new Set([...namedSections,...savedRows().map(row=>row.section).filter(Boolean)])].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
+    by("sideAllChatsFilter").hidden=filtered || filter!=="review";
     hierarchy.hidden = filtered;
     const rule = temporaryRule || savedFilters.get(filter);
     if (!filtered) by("sideHistoryHeading").textContent = rule?.name || (filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats");

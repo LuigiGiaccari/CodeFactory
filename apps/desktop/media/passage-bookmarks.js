@@ -117,6 +117,23 @@ function passageText(items,order,questions) {
   return passageSections(items,order,questions).map(({heading,question,excerpt})=>heading+"\n"+question+excerpt).join("\n\n");
 }
 
+// Compare a single changed word in otherwise identical, adjacent excerpts.
+// Retain the original string and offset for selection and bookmark lookup.
+function adjacentPassageDifference(text,neighbours) {
+  const words=/[\p{Letter}\p{Number}]+/gu;
+  const tokens=[...text.matchAll(words)];
+  if (tokens.length<4) return;
+  for (const other of neighbours) {
+    if (!other || text===other) continue;
+    const adjacent=[...other.matchAll(words)];
+    if (adjacent.length!==tokens.length) continue;
+    const index=tokens.findIndex((match,i)=>match[0]!==adjacent[i][0]);
+    if (index<0) continue;
+    const match=tokens[index], replacement=adjacent[index][0];
+    if (text.slice(0,match.index)+replacement+text.slice(match.index+match[0].length)===other) return match;
+  }
+}
+
 function createPassageBookmarks({by,chat,status,goTo}) {
   const trigger=by("showBookmarks"), add=by("bookmarkPassage"), dialog=by("bookmarksDialog");
   const list=by("bookmarkList"), notice=by("bookmarkNotice"), close=by("closeBookmarks");
@@ -287,8 +304,9 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     before.textContent=prompt.value.slice(Math.max(0,at-34),at);
     after.textContent=prompt.value.slice(at,at+34);
     by("passageAtEnd").hidden=!at || after.hidden;
-    by("insertPassages").textContent="Insert at "+position.value;
-    if (!prompt.value) destination.textContent="Start of empty draft";
+    position.hidden=!prompt.value;
+    by("insertPassages").textContent=prompt.value ? "Insert at "+position.value : "Insert into draft";
+    if (!prompt.value) destination.textContent="Empty draft";
     else {
       const prefix=position.value==="cursor" && prompt.selectionStart!==at ? "After selection · " : "Draft · ";
       const marker=document.createElement("span");
@@ -470,7 +488,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       expand.hidden=excerpt.scrollHeight<=excerpt.clientHeight;
     }
   });
-  function row(item,index,terms,extra,duplicates=[]) {
+  function row(item,index,terms,extra,duplicates=[],neighbours=[]) {
     const li=document.createElement("li");
     li.passage=item;
     function action(text,name,run) {
@@ -540,6 +558,18 @@ function createPassageBookmarks({by,chat,status,goTo}) {
         field.append(text.slice(pos));
       }
     }
+    if (!terms.length) {
+      for (const field of jump.querySelectorAll(".bookmark-excerpt,.bookmark-question")) {
+        const text=field.textContent;
+        const variants=neighbours.map(other=>field===excerpt ? other.excerpt || other.text : other.prompt && "Source question · "+other.prompt);
+        const difference=adjacentPassageDifference(text,variants);
+        if (!difference) continue;
+        const emphasis=document.createElement("strong");
+        emphasis.className="passage-difference";
+        emphasis.textContent=difference[0];
+        field.replaceChildren(text.slice(0,difference.index),emphasis,text.slice(difference.index+difference[0].length));
+      }
+    }
     const caption=document.createElement("span");
     caption.className="bookmark-caption";
     caption.append(number,title,context);
@@ -602,7 +632,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const matches=picked ? items.filter(p=>selected.some(s=>samePassage(p,s))) : items.filter(item=>
         bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : distinguishingPrompt(item,duplicates.get(keyFor(item)))],terms,numbers.checked));
       if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
-      list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false,duplicates.get(keyFor(item)))));
+      list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false,duplicates.get(keyFor(item)),
+        [matches[index-1],matches[index+1]].filter(Boolean))));
       if (outside && items.some(p=>samePassage(p,outside.item)) && !matches.some(p=>samePassage(p,outside.item)))
         list.insertBefore(row(outside.item,outside.index,[],true),list.children[outside.index] || null);
       prepareReview();
@@ -763,4 +794,4 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   };
 }
 
-if (typeof module!=="undefined") module.exports={passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark,restorePreview};
+if (typeof module!=="undefined") module.exports={adjacentPassageDifference,passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark,restorePreview};

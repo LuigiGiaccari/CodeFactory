@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {changedLineLabel,diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,
+const {changedLineLabel,hunkLabels,diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,
   diffChipNames,changedFolders,requestedEdits,jumpLocation,jumpReference}=require("../media/project-diffs.js");
 
 test("requested diff attachments pair consecutive replacements by their own new line",()=>{
@@ -37,6 +37,15 @@ test("jump headings distinguish edits from context and use the correct side for 
   assert.equal(changedLineLabel(["@@ -3,0 +4,2 @@","+one","+two"]),"Lines 4–5");
   assert.equal(changedLineLabel(["@@ -12,2 +8,1 @@"," same","-gone"]),"Removed · Line 13");
   assert.equal(changedLineLabel(["Binary files differ"]),"");
+});
+
+test("diff headings separate changed lines from the range added to a draft",()=>{
+  assert.deepEqual(hunkLabels({first:8,count:7,source:["@@ -8,7 +8,7 @@"," a"," b"," c","-old","+new"," d"," e"," f"]}),
+    {title:"Changed L11",context:"Includes L8–14"});
+  assert.deepEqual(hunkLabels({first:8,count:1,source:["@@ -12,2 +8,1 @@"," same","-gone"]}),
+    {title:"Removed L13",context:"Includes L8"});
+  assert.deepEqual(hunkLabels({first:1,count:2,source:["@@ -1,2 +0,0 @@","-first","-last"]}),
+    {title:"Removed L1–2",context:""});
 });
 
 test("diff chips name the affected lines, preserve duplicate paths and leave raw labels untouched",()=>{

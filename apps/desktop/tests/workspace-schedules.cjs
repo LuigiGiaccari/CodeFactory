@@ -95,7 +95,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
     assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
-    assert.ok(await first.locator(".agenda-delivery .agenda-consequence").isVisible());
+    assert.ok(await first.locator('.agenda-delivery [data-action="run"] + .agenda-consequence').isVisible());
+    assert.equal(await first.locator('.agenda-delivery [data-action="open"]').count(),0);
     assert.ok(await manager.locator("h3 .agenda-offset").first().isVisible());
     const pick=manager.locator(".schedule-pick input").first();
     assert.ok((await pick.getAttribute("aria-label")).includes(await pick.locator("../..").locator("time").getAttribute("title")));
@@ -281,6 +282,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceResumeTimes").waitFor();
     assert.equal(await manager.locator("#workspaceSavedTime").innerText(),await manager.locator("#workspaceProposedTime").innerText());
     assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/fixture/);
+    assert.equal(await manager.locator("#workspaceSchedulesHeading").innerText(),"Resume follow-up");
+    assert.equal(await manager.locator("#workspaceScheduleSelection small").innerText(),"Destination");
     const length=(await manager.locator("#workspaceSchedulePrompt").inputValue()).length;
     assert.equal(await manager.locator("#workspaceScheduleLength").innerText(),length.toLocaleString()+" of 8,000 characters");
     await manager.locator("#workspaceScheduleSave").click();

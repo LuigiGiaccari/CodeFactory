@@ -82,6 +82,13 @@ function createDesktopTranscript(chat, openRestart) {
   let workspace = {};
   const pendingReferences = new Set();
   const detailBody = document.getElementById("replyDetailBody");
+  let foundRow;
+  chat.addEventListener("find-row",()=>{
+    foundRow?.removeAttribute("data-find-row");
+    const active=CSS.highlights.get("transcript-current")?.values().next().value;
+    foundRow=active?.startContainer.parentElement?.closest("tbody tr");
+    foundRow?.setAttribute("data-find-row","");
+  });
   const containsReference = ref => chat.contains(ref) || detailBody?.contains(ref);
   function queueReference(ref) {
     if (!pendingReferences.size) queueMicrotask(resolveReferences);
@@ -261,7 +268,9 @@ function createDesktopTranscript(chat, openRestart) {
     close.classList.add("record-close");
     const fieldCopy=clipboardFeedback();
     fieldCopy.feedback.classList.add("record-field-status");
-    nav.append(previous,heading,next,source,pin,record,close,scope,picked,allFields,part,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
+    const rowActions=element("div","record-actions");
+    rowActions.append(source,pin,record);
+    nav.append(previous,heading,next,close,rowActions,scope,picked,allFields,part,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -608,6 +617,13 @@ function createDesktopTranscript(chat, openRestart) {
       }
     });
     menu.append(element("small",null,"↑ ↓ Select row · Enter to read"));
+    // Reserve room in the toolbar while the native popover is open. Keep
+    // Escape, focus restoration and outside-click dismissal native.
+    const menuSize=new ResizeObserver(()=>{
+      if (menu.offsetHeight) navigation.style.paddingBottom=(menu.offsetHeight+6)+"px";
+      else navigation.style.removeProperty("padding-bottom");
+    });
+    menuSize.observe(menu);
     navigation.append(more,menu);
     arrangeActions();
     compact.addEventListener("change",arrangeActions);
@@ -849,6 +865,8 @@ function createDesktopTranscript(chat, openRestart) {
       toggle.remove();
       read.remove();
       compact.removeEventListener("change",arrangeActions);
+      menuSize.disconnect();
+      navigation.style.removeProperty("padding-bottom");
       more.remove();
       menu.remove();
       resetView.remove();
@@ -952,6 +970,23 @@ function createDesktopTranscript(chat, openRestart) {
     // Leave enough space after the last column to align the final page.
     // A native scrollbar or trackpad can still pan inside an oversized cell.
     let lastPage=false, measuredWidth=0;
+    // Distribute a page's spare space only for whole columns. Keep naturally
+    // oversized cells free to pan. Measure from intrinsic widths on resize.
+    function fitColumnPages() {
+      for (const cell of columns) cell.style.removeProperty("min-width");
+      if (!wrapper.closest(".expanded-table") || columns.length<5 || grid.hasAttribute("data-projected")) return;
+      const widths=Array.from(columns,cell=>cell.getBoundingClientRect().width);
+      const room=wrapper.clientWidth-widths[0];
+      if (room<=0 || grid.getBoundingClientRect().width<=wrapper.clientWidth+1) return;
+      for (let first=1;first<columns.length;) {
+        let next=first, spare=room;
+        while (next<columns.length && widths[next]<=spare+0.5) spare-=widths[next++];
+        if (next===first) {first++;continue;}
+        const extra=Math.max(0,spare)/(next-first);
+        for (let i=first;i<next;i++) columns[i].style.minWidth=widths[i]+extra+"px";
+        first=next;
+      }
+    }
     function columnStops() {
       const bounds=grid.getBoundingClientRect(), pinned=columns[0].getBoundingClientRect().width;
       const available=wrapper.clientWidth-pinned;
@@ -973,7 +1008,7 @@ function createDesktopTranscript(chat, openRestart) {
       const {stops,available}=columnStops(), start=wrapper.scrollLeft;
       // Repeat the last column if the trailing cue covered part of it.
       // Page to a whole column. Free scrolling can still pan inside a value.
-      const page=Math.max(1,available-24);
+      const page=Math.max(1,available-(stops.some(x=>Math.abs(x-start-sign*available)<1.1) ? 0 : 24));
       const step=sign>0 ? stops.findLast(x=>x>start+1 && x<=start+page+1) :
         stops.find(x=>x<start-1 && x>=start-page-1);
       const edge=sign>0 ? stops.find(x=>x>start+1) : stops.findLast(x=>x<start-1);
@@ -1047,6 +1082,7 @@ function createDesktopTranscript(chat, openRestart) {
         wrapper.style.setProperty("--table-height",entry.borderBoxSize[0].blockSize+"px");
       wrapper.style.setProperty("--table-edge-height",Math.max(0,Math.min(grid.offsetHeight,wrapper.clientHeight-bar.offsetHeight))+"px");
       const atEnd=lastPage && measuredWidth!==wrapper.clientWidth;
+      if (measuredWidth!==wrapper.clientWidth) fitColumnPages();
       const {stops}=columnStops();
       if (atEnd) wrapper.scrollLeft=stops.at(-1);
       showColumns();
@@ -1153,11 +1189,13 @@ function createDesktopTranscript(chat, openRestart) {
         setCopyRows();
         dialog.remove();
         expand.focus({preventScroll:true});
+        fitColumnPages();
         columnStops();
         wrapper.scrollTo(scrollLeft,scrollTop);
         if (origin && current===project?.range) chat.dispatchEvent(new Event("restore-search-hit"));
       };
       dialog.showModal();
+      fitColumnPages();
       dialog.dispatchEvent(new Event("restore-view"));
       const {stops}=columnStops();
       const start=column>0 ? stops[Math.min(column-1,stops.length-1)] : scrollLeft;
@@ -1610,13 +1648,13 @@ function createDesktopTranscript(chat, openRestart) {
     ["html","HTML"],["css","CSS"],["md","Markdown"],["diff","Diff"],["patch","Patch"]
   ]);
   let nextCodeId = 0;
-  function codeBlock(body, language) {
+  function codeBlock(body, language, copyLabel = "Copy code") {
     const block = element("div", "code-block");
     const bar = element("div", "code-toolbar");
     const pre = element("pre");
     const code = element("code");
     code.dataset.language = language;
-    const [copy, feedback] = copyControl("Copy", "Copy code", () => code.textContent);
+    const [copy, feedback] = copyControl("Copy", copyLabel, () => code.textContent);
     copy.prepend(sidebarGlyph("icon-copy"));
     const label = languageNames.get(language.toLowerCase()) || language || "Code";
     bar.append(element("span", "code-language", label), feedback);
@@ -1711,7 +1749,7 @@ function createDesktopTranscript(chat, openRestart) {
     const {files,commands}=work;
     const count=element("span","work-count");
     if (files.length) {
-      count.append(files.length+(files.length===1 ? " file" : " files"),element("span","work-detail"," changed"));
+      count.append(sidebarGlyph("icon-file"),String(files.length),element("span","work-file-unit",files.length===1 ? " file" : " files"),element("span","work-detail"," changed"));
     }
     if (commands.length) count.append(element("span","work-command-count",
       (files.length ? " · " : "")+commands.length+(commands.length===1 ? " command" : " commands")));
@@ -1888,6 +1926,17 @@ function createDesktopTranscript(chat, openRestart) {
       };
       if (failures.length===commands.length) count.classList.add("work-all-failed");
       const diagnostic=element("span","work-diagnostic",diagnostics[0]);
+      if (files.length) {
+        // Measure the full label only on a width change. Compacting the
+        // count must not turn into a resize loop as the diagnostic grows.
+        const fit=()=>{
+          count.classList.remove("compact-count");
+          if (!panel.open && diagnostic.scrollWidth>diagnostic.clientWidth)
+            count.classList.add("compact-count");
+        };
+        new ResizeObserver(fit).observe(summary);
+        panel.addEventListener("toggle",fit);
+      }
       const status=element("span","work-summary-status");
       const executable=element("span","work-executable");
       label.append(jump,executable,diagnostic);
@@ -2047,16 +2096,20 @@ function createDesktopTranscript(chat, openRestart) {
       fileReference, imageReference:(label,target)=>fileReference(label || target,target,false), headingOffset:2,
     }).append(text,true);
 
-    function linkDetail(nodes, title, render) {
-      const link = element("button","reply-file reply-detail-link");
+    function linkDetail(nodes, name, render, meta = "", icon = "icon-file-code") {
+      const title = icon === "icon-grid" ? name + " · " + meta : name;
+      const link = element("button","reply-detail-link");
       link.type = "button";
-      const label = element("span");
-      link.append(sidebarGlyph("icon-files-right"),label);
+      link.append(sidebarGlyph(icon),element("span","detail-label",name));
+      if (meta) link.append(element("small","detail-meta",meta));
+      link.append(element("span","disclosure-arrow"));
       nodes[0].before(link);
       function fold(collapsed) {
         for (const node of nodes) node.toggleAttribute("data-folded-detail",collapsed);
-        label.textContent = collapsed ? title : "Show less";
-        link.title = collapsed ? "Open " + title + " in the right pane" : "Collapse " + title;
+        if (nodes.length === 2 && meta) nodes[0].hidden = !collapsed;
+        link.setAttribute("aria-label",collapsed ? title : "Collapse " + name);
+        link.setAttribute("aria-expanded",String(!collapsed));
+        link.title = collapsed ? "Open " + title + " in details" : "Collapse " + name;
         if (collapsed) link.setAttribute("aria-controls","replyDetailPane");
         else link.removeAttribute("aria-controls");
       }
@@ -2075,8 +2128,8 @@ function createDesktopTranscript(chat, openRestart) {
       if (tableSources.has(block)) {
         const rows = block.querySelector("tbody").rows.length;
         if (rows < 6) continue;
-        const title = (named ? heading.textContent : "View table") + " · " + rows + " rows";
-        linkDetail(nodes,title,reader=>renderMarkdown(reader,tableSources.get(block)()));
+        linkDetail(nodes,named ? heading.textContent : "View table",
+          reader=>renderMarkdown(reader,tableSources.get(block)()),rows+" rows","icon-grid");
       } else if (block.matches(".code-block")) {
         const code = block.querySelector("pre:not(.code-excerpt) code");
         const format = code?.dataset.language;
@@ -2084,7 +2137,10 @@ function createDesktopTranscript(chat, openRestart) {
         const data = code.textContent;
         if (data.length < 480 && data.trimEnd().split("\n",6).length < 6) continue;
         linkDetail(nodes,named ? heading.textContent : "View " + format.toUpperCase() + " data",
-          reader=>reader.append(element("pre","reply-detail-data",data)));
+          reader=>{
+            const {node} = codeBlock(reader,format,"Copy " + format.toUpperCase());
+            desktopSyntax.paint(node,data,format);
+          },format.toUpperCase(),"icon-braces");
       }
     }
     // Keep an author's opening and closing remarks verbatim, including a heading
@@ -2100,6 +2156,53 @@ function createDesktopTranscript(chat, openRestart) {
       linkDetail(middle,"Read full reply",reader=>renderMarkdown(reader,source));
   }
 
+  function formatTables(body) {
+    for (const grid of body.querySelectorAll(".reply-table table")) {
+      const headers=Array.from(grid.tHead.rows[0].cells,cell=>cell.textContent.trim().toLowerCase());
+      const dates=grid.querySelectorAll("tbody .table-date");
+      if (dates.length>1 && Array.from(dates).every(date=>date.textContent===dates[0].textContent)) {
+        // Keep the full cell text in the DOM for copying and row details.
+        const date=dates[0].textContent.trim();
+        grid.dataset.sharedDate=date;
+        grid.tHead.rows[0].cells[0].dataset.sharedDate=date;
+      }
+      const expected=headers.indexOf("expected"), actual=headers.indexOf("actual");
+      if (expected<0 || actual<0) continue;
+      for (const row of grid.tBodies[0].rows) {
+        const before=row.cells[expected].textContent, cell=row.cells[actual], after=cell.textContent;
+        if (before===after || cell.childElementCount || !/^[+-]?\d+(\.\d+)?$/.test(after) ||
+            !/^[+-]?\d+(\.\d+)?$/.test(before)) continue;
+        const decimal=value=>value.includes(".") ? value.indexOf(".") : value.length;
+        const offset=decimal(before)-decimal(after);
+        const parts=[];
+        let start=0;
+        for (let i=0;i<after.length;i++) if (/\d/.test(after[i]) && before[i+offset]!==after[i]) {
+          parts.push(after.slice(start,i),element("span","changed-digit",after[i]));
+          start=i+1;
+        }
+        if (start) cell.replaceChildren(...parts,after.slice(start));
+      }
+    }
+  }
+  function formatProse(body) {
+    for (const paragraph of body.querySelectorAll(":scope > p")) {
+      if (paragraph.textContent.length<=180 && !paragraph.querySelector("br,code") && !paragraph.textContent.includes("\n"))
+        paragraph.classList.add("balanced-reply");
+      // Wrap only ordinary text. No substitutions in copied text or code.
+      for (const node of [...paragraph.childNodes]) {
+        if (node.nodeType!==Node.TEXT_NODE) continue;
+        const text=node.data;
+        const units=/\b\d{1,8}(?:[.,]\d+)? +(?:°[CF]|[kmcnµ]?m|[km]?g|[kMGT]?i?B|[µmn]?s|[kMG]?Hz|[km]?W|k?Pa)\b/gu;
+        const parts=[];
+        let last=0;
+        for (const match of text.matchAll(units)) {
+          parts.push(text.slice(last,match.index),element("span","reply-unit",match[0]));
+          last=match.index+match[0].length;
+        }
+        if (last) node.replaceWith(...parts,text.slice(last));
+      }
+    }
+  }
   function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {
     const user = label === "You";
     const article = element("article", "chat-turn");
@@ -2130,6 +2233,8 @@ function createDesktopTranscript(chat, openRestart) {
         },
         finish(summary, replyIndex) {
           markdown.append("", true);
+          formatProse(body);
+          formatTables(body);
           for (const code of body.querySelectorAll(".code-block code[data-language]"))
             desktopSyntax.paint(code, code.textContent, code.dataset.language);
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
