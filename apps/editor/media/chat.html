@@ -194,11 +194,13 @@
   <div id="providerBudgetDetails" hidden></div>
   <p id="thresholdSpending"></p>
   <form id="budgetForm">
-    <label>Currency <input id="budgetCurrency" size="4" maxlength="3" pattern="[A-Za-z]{3}" required value="USD"></label>
+    <label>Currency <input id="budgetCurrency" list="pricedCurrencies" size="4" maxlength="3" pattern="[A-Za-z]{3}" required value="USD"></label>
     <label>Amount <input id="budgetAmount" type="number" step="any" min="0" placeholder="Unlimited"></label>
     <button id="saveBudget" type="submit">Save threshold</button>
     <button id="discardBudgetEdit" type="button" hidden>Discard changes</button>
   </form>
+  <datalist id="pricedCurrencies"></datalist>
+  <label id="budgetOther" hidden><input type="checkbox" id="budgetCustom"> Use this custom billing unit</label>
   <p id="budgetStatus" role="status"></p>
   </details>
   <details class="usage-section" id="usageRequestDetails" open><summary>Recent model requests</summary>
@@ -290,15 +292,15 @@
           <button type="button" id="mcpKeepCommand">Keep as typed</button>
         </div>
       </div>
-      <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><details id="mcpAssembled" hidden><summary>Inspect argument order</summary><pre></pre></details><button id="mcpAddArg" type="button">Add argument</button></div>
+      <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><details id="mcpAssembled" hidden><summary>Inspect argument order</summary><pre></pre></details><span id="removedPair"></span><button id="mcpAddArg" type="button">Add argument</button></div>
       <label>Timeout (seconds)<input id="mcpTimeout" type="number" min=".001" max="300" step=".001" required></label>
-      <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><div id="mcpRemoved" role="status"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
+      <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><div id="envConflicts"></div><div id="mcpRemoved" role="status"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
       <label class="mcp-enabled"><input id="mcpEnabled" type="checkbox"> Enabled</label>
     </fieldset>
   </form>
   <p id="mcpStatus" role="status"></p><button id="mcpReload" type="button" hidden>Reload</button>
   </div>
-  <div class="tools mcp-form-actions"><button id="mcpCancel" type="button">Cancel</button><button id="mcpSave" type="submit" form="mcpForm">Save server</button></div>
+  <div class="tools mcp-form-actions"><details id="effectiveServer" hidden><summary></summary><pre></pre></details><button id="mcpCancel" type="button">Cancel</button><button id="mcpSave" type="submit" form="mcpForm">Save server</button></div>
 </dialog>
 <dialog id="mcpDecision" aria-labelledby="mcpDecisionTitle" aria-describedby="mcpDecisionReason">
   <h2 id="mcpDecisionTitle"></h2>
@@ -460,11 +462,15 @@
 <button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
 <div id="jobCorrection" hidden><button type="button" id="jobUseParent"></button><span id="jobNearby"></span></div>
     <details id="jobLongEdit"><summary>Expand command</summary><div id="jobLongHeading"></div><textarea aria-label="Full command" id="jobLongText" rows="4" wrap="soft"></textarea></details>
+<div id="jobSteps" hidden></div><div id="jobPairReview" hidden></div>
 <div id="jobRemainder" hidden><b>Set aside · not part of this job</b> <button type="button" id="jobCopyRest">Copy remainder</button> <button type="button" id="jobCloseRest">Dismiss</button><pre></pre></div>
 <div id="jobSplitOffer" hidden><div id="jobArgumentWarning" aria-live="polite"></div><div id="jobRepair" class="tools"></div><div id="jobRepeated"></div><code id="jobSplitPreview"></code><details id="jobOriginal" hidden><summary>Original literal program</summary><code></code></details> <button type="button" id="jobSplit">Split command</button> <button type="button" id="jobLiteral">Use literal program</button></div>
     <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><select id="jobSaved" aria-label="Cleared drafts"></select><code id="jobSavedPreview"></code><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Forget this draft</button><button type="button" id="jobForgetAll">Forget all</button></span><span id="jobForgotten" hidden><button type="button" id="jobUndoForget">Undo forget</button></span>
     <dialog id="jobForgetDialog"><p id="jobForgetPrompt"></p><button id="jobKeepDrafts" type="button" autofocus>Cancel</button><button type="button" id="jobForgetConfirmed">Forget all drafts</button></dialog></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
+<details><summary>Save a local text snapshot for comparison</summary>
+<label>Changed workspace path <input id="jobSnapshot" maxlength="512" placeholder="e.g. summary.txt"></label>
+<small>Optional. Keep one changed text file up to 16 KiB with this job on this machine. Exclude secrets. Leave empty to skip.</small></details>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
 <code id="jobResultCommand" hidden></code><p id="jobState"></p>
@@ -476,11 +482,12 @@
   <div id="jobDelta"></div>
   <details><summary>Full run details</summary><pre id="jobDetails"></pre></details>
   <div class="tools"><label>Find in both logs <input id="jobBothFind" type="search" maxlength="512"></label>
-    <button id="jobPreviousHit" type="button">Previous</button><button id="jobNextHit" type="button">Next</button></div>
-  <span id="jobLogMatches" role="status"></span>
+    <label><input id="jobUnique" type="checkbox"> Failure-only lines</label>
+    <button id="jobPreviousHit" type="button">Previous</button><button id="jobNextHit" type="button">Next</button>
+  <span id="jobLogMatches" aria-live="polite"></span></div>
 </section>
 <details id="jobPassingLog" hidden><summary>Open passing run output</summary><pre id="jobPassingOutput"></pre></details>
-<button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
+<button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><strong id="failedRunHeading" hidden></strong><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
 <section id="workspaceJobContent" hidden>
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
   <section id="workspaceJobResult" aria-label="Job details">
@@ -514,7 +521,8 @@
     <button type="button" id="mailOther">Open existing draft</button>
     <button type="button" id="mailCarry">Copy text to this chat</button></div>
   </dialog>
-  <blockquote id="mailQuote" hidden></blockquote><button type="button" id="mailPlain" hidden>Plain text</button><details id="mailRelated" hidden><summary></summary><div></div></details><button type="button" id="mailExpand" hidden>Show full message</button>
+  <div id="mailTransfer" hidden></div>
+<blockquote id="mailQuote" hidden></blockquote><button type="button" id="mailPlain" hidden>Plain text</button><details id="mailRelated" hidden><summary></summary><div></div></details><button type="button" id="mailExpand" hidden>Show full message</button>
   <label>Message to conversation<textarea id="mailText" rows="3" aria-describedby="mailLimit"></textarea></label>
   <small id="mailLimit" aria-live="polite"></small> <button type="button" id="mailExcess" hidden>Select excess</button>
   <button id="sendMail" disabled>Send message</button></section>
@@ -578,6 +586,7 @@
 <button type="button" hidden id="reportLocate"></button>
     <div class="tools" id="reportDelta" hidden role="status"><span></span><button type="button" id="reportRestoreSelection">Restore saved selection</button></div>
     <div class="tools"><label for="reportFind">Find in selected JSON</label><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportFindAll" hidden>Find in all messages</button><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
+    <label id="reportSourceRow" hidden>Locate JSON item in conversation <select id="reportSource"></select></label>
     <pre id="reportTranscriptText" tabindex="0" aria-label="Conversation text in local JSON"></pre>
   </details>
   <details id="reportFiling" open><summary hidden>Automatic issue filing</summary>

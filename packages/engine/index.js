@@ -1,4 +1,4 @@
-import { accountCall, formatCostSummary, inferenceUsage, summarizeCosts } from "./accounting.js";
+import { accountCall, formatCostSummary, inferenceUsage, matchesInferenceCause, summarizeCosts } from "./accounting.js";
 import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
@@ -1726,7 +1726,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       },preferencesHome));
     },
     profileSuggestionModel: () => config.suggestions?.model,
-    async requestInsights({workspace,sessionId,before,failures,model,order,includeTotals}) {
+    async requestInsights({workspace,sessionId,before,failures,model,order,includeTotals,cause}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
         cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
       const root=await fs.realpath(workspace || process.cwd());
@@ -1735,7 +1735,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       // another provider call completes while the chart is opening.
       const accounting=(before===undefined || includeTotals) && await expandJournal(home,session,["ledger"],true);
       return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null,
-        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order,includeTotals),
+        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order,includeTotals,cause),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
     async conversationUsageSummary({workspace,sessionId,filter}) {
@@ -1751,7 +1751,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         if (entry.kind === "import-total" || filter?.callIndex!==undefined && index+1!==filter.callIndex) continue;
         const call=inferenceUsage(entry,index+1);
         if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
-            score && !Number.isFinite(score(call))) continue;
+            !matchesInferenceCause(call,filter?.cause) || score && !Number.isFinite(score(call))) continue;
         inferences.push(call);
         if (filter) matching.push(entry);
       }

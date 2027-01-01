@@ -297,6 +297,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     },exportPath);
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Share and export…",exact:true}).press("Enter");
+    await share.getByRole("button",{name:"Export as Markdown…",disabled:false}).waitFor();
     await share.getByRole("button",{name:"Export as Markdown…"}).press("Enter");
     await page.locator("#sideOrganizeStatus").getByText("Saved conversation as sidebar-export.md.").waitFor();
     assert.match(await fs.readFile(exportPath,"utf8"),/## User\n\nA second workspace conversation/);

@@ -82,7 +82,7 @@ export function queuedAttachmentPanels(api,getEngine) {
       throw Error("Choose a queued follow-up in this workspace.");
     const owner=key+".followup."+id;
     let response={};
-    const panel=contextPanel({...api,draftAttachments:store,savedTabDrafts:undefined,editorContext:undefined,
+    const panel=contextPanel({...api,queueReferences:true,draftAttachments:store,savedTabDrafts:undefined,editorContext:undefined,
       chooseBatchOverflow:false,chooseSelectionPreview:undefined,skippedFilePreview:undefined,readAttachmentSource:undefined,
       chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
       if (type==="batchAttached") response.summary=data.summary;
@@ -186,7 +186,7 @@ export function contextPanel(api,getEngine,post) {
           const range=existing.sourceRange;
           if (!range || range.repository || range.path!==first.path || range.revision!==first.revision ||
               range.startColumn || range.endColumn!=null || !range.includeBreak ||
-              existing.endLine<first.line || existing.startLine>first.endLine ||
+              (message.editedId!==id && (existing.endLine<first.line || existing.startLine>first.endLine)) ||
               (existing.startLine===first.line && existing.endLine===first.endLine)) continue;
           const update=message.editedId===id;
           const union={...first,line:update ? first.line : Math.min(first.line,existing.startLine),
@@ -198,7 +198,8 @@ export function contextPanel(api,getEngine,post) {
             union.detail=merged.text.slice(0,200);
             if (update) {
               const before=Math.ceil(Buffer.byteLength("Selected code: "+existing.name+":"+existing.startLine+"-"+existing.endLine+"\n"+existing.text)/4);
-              union.update={from:existing.startLine,to:existing.endLine,delta:union.tokens-before};
+              union.update={from:existing.startLine,to:existing.endLine,delta:union.tokens-before,
+                ...(message.compare && {previous:existing.text,current:merged.text})};
             }
             items.push(union);
           } catch { /* The uncombined request may still fit the selection limit. */ }
@@ -216,6 +217,7 @@ export function contextPanel(api,getEngine,post) {
     const names=attachmentNames(attachments,local);
     const all=Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
+      ...(api.queueReferences && a.kind!=="missing" && {contentKey:createHash("sha256").update(a.bytes ?? a.text ?? "").digest("hex")}),
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
     return refs===undefined ? all : Array.from(selected(refs).keys(),id=>all.find(item=>item.id===id));
@@ -1300,7 +1302,8 @@ export function contextPanel(api,getEngine,post) {
               if (attachments.get(message.id)!==item) return;
             }
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
-              ...(sourceLocation && {sourceLocation}), canTrim:item.kind!=="missing" && !isDiff(item),
+              ...(sourceLocation && {sourceLocation}),
+              ...(api.queueReferences && item.kind==="selection" && {startLine:item.startLine,endLine:item.endLine}), canTrim:item.kind!=="missing" && !isDiff(item),
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           }
           if (message.type==="attachmentPreview") await reviewSource(message,item);

@@ -1,7 +1,7 @@
 
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {mailBytes,mailCutPoint,jobSplitPlan,jobOptionPair,splitJobCommand,reconcilePlan,planTasks}=require("../../editor/media/actions.js");
+const {commandSteps,mailBytes,mailCutPoint,jobSplitPlan,jobOptionPair,splitJobCommand,reconcilePlan,planTasks}=require("../../editor/media/actions.js");
 
 test("plan recovery preserves both independent changes and repeated lines",()=>{
   const base="check\nprepare\ncheck\nrecord\ncheck\n";
@@ -107,4 +107,19 @@ test("message overflow starts at an intact grapheme within the UTF-8 limit",()=>
     assert.equal(mailCutPoint(text),cut);
     assert.ok(mailBytes(text.slice(0,cut))<=4096);
   }
+});
+
+test("a repeated option follows its chosen value across reordering but flags a replacement",()=>{
+  const [{signature}]=jobSplitPlan(["--mode","fast","--mode","dry"],[]).conflicts;
+  const prior=new Map([[signature,"1"]]);
+  const moved=jobSplitPlan(["--mode","dry","--mode","fast"],[],prior);
+  assert.deepEqual(moved.words.map(w=>w.token),["--mode","dry"]);
+  assert.equal(moved.conflicts[0].reconsider,false);
+  assert.equal(jobSplitPlan(["--mode","live","--mode","fast"],[],prior).conflicts[0].reconsider,true);
+});
+
+test("command choices keep quoted separators intact",()=>{
+  assert.deepEqual(commandSteps('node "a && b" && npm run test\r\ngit status'),
+    ['node "a && b"',"npm run test","git status"]);
+  assert.deepEqual(commandSteps('node "unfinished && npm run test'),[]);
 });

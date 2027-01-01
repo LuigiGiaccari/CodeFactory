@@ -377,6 +377,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
+    hunk:()=>activeHunk,restore:selectHunk,
     requested:lineFilter,positions:requestedPositions,
     returnToTarget:()=>focusFilteredLine(true,coordinateIndex||0),
     focusMatch(index,number) {

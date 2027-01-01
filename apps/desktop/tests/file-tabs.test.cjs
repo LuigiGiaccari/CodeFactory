@@ -242,3 +242,9 @@ test("a narrow tab bar keeps the file actions and offers all full paths in a swi
   switcher.onchange();
   assert.equal(opened[0].path,"hill/config.js");
 });
+
+test("Middle words remain visible when file stems have the same suffix",()=>{
+  const label=vm.runInNewContext(source+"\ndistinctiveFilename");
+  const names=["monday","tuesday","wednesday"].map(day=>"long-shared-prefix-"+day+"-team.md");
+  assert.deepEqual(names.map(name=>label(name,names)),["monday.md","tuesday.md","wednesday.md"]);
+});

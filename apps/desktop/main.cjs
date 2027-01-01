@@ -306,10 +306,24 @@ async function initialize() {
     }
   }));
   ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
+  // Read only the current user's launcher. Do not execute it or follow remote targets.
+  async function startMenuBuild() {
+    if(process.platform!=="win32" || !process.env.APPDATA) return null;
+    try {
+      const shortcut=path.join(process.env.APPDATA,"Microsoft","Windows","Start Menu","Programs","CodeFactory.lnk");
+      const {target}=shell.readShortcutLink(shortcut);
+      if(!/^[a-z]:\\/i.test(target) || path.basename(target).toLowerCase()!=="codefactory.exe") return null;
+      const manifest=path.join(path.dirname(target),"resources","app","package.json");
+      const {name,version}=JSON.parse(await fs.readFile(manifest,"utf8"));
+      if(name==="codefactory-desktop" && /^\d+\.\d+\.\d+/.test(version))
+        return {target,version,same:target.toLowerCase()===process.execPath.toLowerCase()};
+    } catch { /* Missing or outdated shortcut. The runtime information is still useful. */ }
+    return null;
+  }
   ipcMain.handle("codefactory:installation", async event => {
     const chat = fromChat(event);
     if (!chat) throw Error("Open About in a conversation window.");
-    return {executable:process.execPath, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
+    return {executable:process.execPath, startMenu:await startMenuBuild(), updateHere:packagedWindows, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
   });
   ipcMain.handle("codefactory:update", (event, action) => {
     const chat = fromChat(event);
@@ -688,6 +702,13 @@ async function initialize() {
       if (request.action==="reviewCommandOutput") return result.failures || [];
       return result;
     }
+    if (request.action==="inspectConversation") {
+      const project=projectId && projectById(settings,projectId);
+      const key=createHash("sha256").update(workspaceIdentity(project,workspace)).digest("hex")+"."+request.sessionId;
+      const preview=await inspectConversation(home,{workspace,sessionId:request.sessionId});
+      return {...preview,key,project:project?.name || "Standalone",folder:workspace,
+        open:[...conversations.values()].some(other=>other.draftKey===key)};
+    }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before,includeTurns:true});
       return {before:page.before,entries:page.entries.map(({index,role,text,turn})=>({index,role,turn,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
@@ -708,10 +729,10 @@ async function initialize() {
       return "Copied conversation title.";
     }
     if (request.action === "copy" || request.action === "export" || request.action === "exportLink") {
-      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId,includeSource:request.action==="exportLink"});
+      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId,includeSource:request.action==="exportLink",clean:request.clean===true,range:request.range});
       if (request.action === "copy") {
         clipboard.writeText(markdown);
-        return "Copied conversation as Markdown.";
+        return request.clean ? "Copied clean Markdown." : "Copied conversation as Markdown.";
       }
       if (request.action === "exportLink")
         return await chat.saveTranscriptLink(markdown) && "Copied transcript file link.";
@@ -722,9 +743,13 @@ async function initialize() {
       const navigation = scoped ? {type:projectId ? "openProject" : "openSidebarConversation",
         id:projectId,folder:request.folder,treeId:request.treeId} : {type:"resume",workspaceKey:request.workspaceKey};
       const sessionId = request.sessionId;
+      if (request.reviewedRevision!==undefined) {
+        const manifest=await readManifest(home,workspace,sessionId);
+        if (manifest.updatedAt!==request.reviewedRevision) throw Error("The selected conversation changed. Review it again.");
+      }
       const selected = await navigateSavedConversation(chat,{...navigation,sessionId});
       if (!selected || selected.sessionHome() !== home) throw Error("The selected conversation changed.");
-      const action = {action:request.action,sessionId,workspace};
+      const action = {action:request.action,sessionId,workspace,removalDecision:request.removalDecision};
       if (selected.initialSession?.sessionId === sessionId) selected.initialSession.rowAction = action;
       else showRowAction(selected,action);
       return;
@@ -1351,7 +1376,7 @@ async function initialize() {
   const {dataHome,listSessions,searchSessions:searchStoredSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const searchSessions=(home,workspace,query,signal,options)=>
     searchStoredSessions(home,workspace,query,signal,{...options,replyBlocks:replySearchBlocks});
-  const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
+  const {exportConversation,inspectConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
   const {outsideWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/private-directory.js")).href);
@@ -1908,7 +1933,7 @@ async function initialize() {
     await readOpenedChat(chat,sessionId);
   }
   const openingConversations = new Map();
-  function showRowAction(chat,{action,workspace,sessionId}) {
+  function showRowAction(chat,{action,workspace,sessionId,removalDecision}) {
     const currentWorkspace = publishedWorkspace(chat);
     if (!currentWorkspace || chat.host.activeSession() !== sessionId || !sameFolder(currentWorkspace,workspace))
       throw Error("The selected conversation changed.");
@@ -1916,7 +1941,7 @@ async function initialize() {
       throw Error("Finish or stop the turn before archiving or deleting this conversation.");
     if (["fork","forkLatest"].includes(action) && chat.host.isRunning())
       throw Error("Finish or stop the turn before forking this conversation.");
-    chat.send({type:"showRowAction",action,sessionId,workspaceKey:chat.workspaceKey});
+    chat.send({type:"showRowAction",action,sessionId,removalDecision,workspaceKey:chat.workspaceKey});
   }
   async function navigateSavedConversation(origin,request,restorePrimary=false) {
     if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
@@ -2168,6 +2193,13 @@ async function initialize() {
       }
       if (!contents.isDestroyed()) contents.send("codefactory:response",msg);
     };
+    // Only the two scriptless document frames may follow an in-page link.
+    contents.on("did-navigate-in-page",(_event,target,main)=>{
+      if (main) return;
+      const url=target.split("#")[0];
+      if ([chat.readerDocument,chat.linkedDocument].some(doc=>doc?.display.kind==="html" && doc.display.url===url))
+        send({type:"reportJump",url,canReturn:target.includes("#") && contents.navigationHistory.canGoBack()});
+    });
     async function pickFolders() {
       const result = await dialog.showOpenDialog(win,{buttonLabel:"Add folders",properties:["openDirectory","multiSelections"]});
       return result.canceled || !result.filePaths.length ? undefined : selectedFolders(result.filePaths);

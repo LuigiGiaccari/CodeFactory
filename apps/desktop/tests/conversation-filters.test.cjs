@@ -289,3 +289,41 @@ test("saved filter equivalence ignores names and status order but retains scope 
   assert.notEqual(signature({search}),signature({search:{...search,match:"user"}}));
   assert.equal(signature({search}),signature({search:{...search,flags:{messageWords:false,wholeWord:true}}}));
 });
+
+test("Jump indexes actual review status and disambiguates only colliding names",()=>{
+  const {workspaceJumpEntries}=require("../media/workspace-navigation.js");
+  const sessions=[
+    {sessionId:"aaaa9999",title:"Pier",outcome:"complete",currentWindow:true},
+    {sessionId:"bbbb9999",title:"Pier",outcome:"failed",reviewed:true},
+    {sessionId:"cccc9999",title:"Sea",outcome:"complete",status:"Running",openTab:{number:3}}
+  ];
+  const entries=workspaceJumpEntries({projects:[],unassigned:sessions,archived:[]});
+  assert.match(entries[0].search,/needs review · ready for review.*current/);
+  assert.doesNotMatch(entries[1].search,/ready for review/);
+  assert.doesNotMatch(entries[2].search,/ready for review/);
+  assert.match(entries[2].search,/open tab 3/);
+  assert.notEqual(entries[0].distinction,entries[1].distinction);
+  assert.equal(entries[2].distinction,undefined);
+  assert.deepEqual([...sidebarCaptions(["Verify pier maintenance records","Investigate the pressure sensor"],true).values()],
+    ["Maintenance records","Pressure sensor"]);
+});
+
+test("project ID expansion keeps padding, counts duplicates and never expands more than sixteen values",()=>{
+  const {projectRecordList:parse}=require("../media/projects.js");
+  assert.deepEqual(parse("009-011, 014, 010"),{range:true,ids:["009","010","011","014"],repeated:["010"]});
+  assert.equal(parse("004, 007-005").reverse,"004, 005-007");
+  const batch=parse("001-10000000000000000000000000000000000000000000000");
+  assert.equal(batch.ids.length,16);
+  assert.match(batch.rest,/^017-/);
+  assert.equal(parse("12-14, report"),undefined);
+  assert.equal(parse("23"),undefined);
+});
+
+test("Find only offers short shared-prefix numeric ranges",()=>{
+  const {conversationAlternatives:options}=require("../media/find-ranges.js");
+  assert.deepEqual(options("pier 007–009"),["pier 007","pier 008","pier 009"]);
+  assert.equal(options("pier 007-001"),undefined);
+  assert.equal(options("pier 01-45"),undefined);
+  assert.equal(options('"pier 6-7"'),undefined);
+  assert.deepEqual(options("pier 8 or 10"),["pier 8","pier 10"]);
+});

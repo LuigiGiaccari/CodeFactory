@@ -1,4 +1,4 @@
-function workspaceJumpEntries(snapshot,sections=[],rules=[]) {
+function workspaceJumpEntries(snapshot,sections=[],rules=[],pending=row=>!row.status && !row.reviewed && ["complete","failed","cancelled"].includes(row.outcome)) {
   const entries = [];
   const suffixes = new Map(), counts = new Map();
   function add(kind,title,detail,row,group) {
@@ -20,7 +20,11 @@ function workspaceJumpEntries(snapshot,sections=[],rules=[]) {
       const outcome=row.status==="Running" || row.running ? "running" : ["Approval needed","Answer needed"].includes(row.status) ?
         "waiting" : row.outcome==="cancelled" ? "stopped" : row.outcome;
       entry.outcome=outcome;
-      if (outcome) entry.search+=" "+(outcome==="complete" ? "completed "+(row.reviewed ? "reviewed" : "ready for review") : outcome);
+      entry.metadata=[outcome==="complete" ? "Completed" : outcome,
+        pending(row) ? "Needs review · Ready for review" : row.reviewed && "Reviewed",
+        row.currentWindow && "Current",row.openTab && "Open tab "+row.openTab.number,row.unread && "Unread",
+        (row.hasDraft || row.firstDraft) && "Draft"].filter(Boolean);
+      entry.search+=" "+entry.metadata.join(" ").toLowerCase();
     }
   }
   for (const rule of rules) {
@@ -42,6 +46,16 @@ function workspaceJumpEntries(snapshot,sections=[],rules=[]) {
       addChat(row,snapshot.projects.find(project=>project.id===row.projectId)?.name);
   }
   for (const row of snapshot.archived) addChat(row,row.projectName,true);
+  const identities=new Map();
+  for (const entry of entries) if (entry.row.sessionId) {
+    const key=(entry.title+" | "+entry.detail).toLowerCase(), first=identities.get(key);
+    if (!first) { identities.set(key,entry); continue; }
+    for (const item of [first,entry]) {
+      const row=item.row, summary=(row.lastMessage || row.firstPrompt || row.updatedAt || "").toString();
+      const when=Date.parse(summary);
+      item.distinction=[Number.isFinite(when) ? new Date(when).toLocaleString() : summary.slice(0,55),row.sessionId.slice(0,8)].filter(Boolean).join(" · ");
+    }
+  }
   for (const entry of entries) {
     const {folder,treeLabel} = entry.row;
     const short = suffixes.get(folder)?.find(part=>counts.get(part)===1) || folder;
@@ -143,16 +157,16 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
       const unread=state && entry.row.unread;
       const draft=state && (entry.row.hasDraft || entry.row.firstDraft);
       if (state) item.className="jump-chat";
-      item.title = [entry.title,open,exceptional && state[1],draft && "Draft",unread && "Unread",review && "Needs review",warning,entry.detail].filter(Boolean).join(" · ");
+      item.title = [entry.title,entry.distinction,entry.matchLabel,open,exceptional && state[1],draft && "Draft",unread && "Unread",review && "Needs review",warning,entry.detail].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
       // Chats start with a location heading. Give project-first results the
       // same inset so filtering cannot move the first title under the pointer.
       if (groups[index].heading && (index || groups.slice(1).some(group=>group.heading)))
         item.dataset.group = groups[index].heading;
-      appendSearchHighlights(title,entry.title,highlight);
+      appendSearchHighlights(title,entry.title,entry.matchLabel ? undefined : highlight);
       if (!highlight && entry.kind==="chat" && shortNames.has(entry.title))
         title.dataset.caption=shortNames.get(entry.title);
-      detail.textContent = [warning,groups[index].caption].filter(Boolean).join(" · ");
+      detail.textContent = [entry.distinction,entry.matchLabel,warning,groups[index].caption].filter(Boolean).join(" · ");
       const body=document.createElement("div");
       body.append(exceptional ? sidebarStatusGlyph(state[0]) :
         sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
@@ -172,10 +186,28 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
       list.append(item);
     }
   }
+  let pausedNotes=false, either=false;
+  const reset=by("jumpReset"), alternative=by("jumpAlternative");
+  reset.onclick=()=>{
+    outcome.value="";
+    either=titleOnly.checked=notes.checked=pausedNotes=false;
+    filter();
+    input.focus();
+  };
+  alternative.onclick=()=>{either=!either;filter();input.focus();};
   function filter() {
     by("clearJumpOutcome").hidden=!outcome.value;
     const query = input.value.trim().toLowerCase(), parts = query.split(/\s+/);
-    highlight = query ? new RegExp(parts.map(RegExp.escape).join("|"),"giu") : undefined;
+    if (!titleOnly.checked && pausedNotes) { notes.checked=true; pausedNotes=false; }
+    if (titleOnly.checked && notes.checked) { pausedNotes=true; notes.checked=false; }
+    by("jumpNotesReason").hidden=!titleOnly.checked;
+    const alternatives=query.split(/\s+or\s+/iu).map(word=>word.trim()).filter(Boolean);
+    if (alternatives.length!==2) either=false;
+    alternative.hidden=alternatives.length!==2;
+    alternative.textContent=either ? "Restore original search" : "Either title · "+alternatives.join(" or ");
+    reset.hidden=!outcome.value && !titleOnly.checked && !notes.checked && !either;
+    by("jumpActions").hidden=reset.hidden && alternative.hidden;
+    highlight = query ? new RegExp((either ? alternatives : parts).map(RegExp.escape).join("|"),"giu") : undefined;
     const rank = entry => {
       const title = entry.title.toLowerCase();
       return title === query ? 0 : title.startsWith(query) ? 1 : title.includes(query) ? 2 : 3;
@@ -185,9 +217,17 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
     path.open=false;
     notes.disabled=titleOnly.checked;
     const eligible=(entry,mode=outcome.value)=>mode==="skipped" ? entry.skipped : mode==="commands" ? entry.commands : !mode || entry.outcome===mode;
-    const haystack=entry=>titleOnly.checked ? entry.title.toLowerCase() :
+    const haystack=(entry,includeLocation=false)=>titleOnly.checked && !includeLocation ? entry.title.toLowerCase() :
       entry.search+(entry.skipped ? " skipped" : "")+(notes.checked && entry.note ? " "+entry.note.toLowerCase() : "");
-    const contains=entry=>parts.every(part=>haystack(entry).includes(part));
+    const contains=(entry,locations=false)=>either ? entry.kind==="chat" && alternatives.some(word=>entry.title.toLowerCase().includes(word)) :
+      parts.every(part=>haystack(entry,locations).includes(part));
+    for (const entry of entries) {
+      entry.matchLabel="";
+      if (!query || titleOnly.checked || either) continue;
+      const metadata=[...(entry.metadata || []),entry.skipped && "Skipped"].filter(Boolean);
+      entry.matchLabel=metadata.find(label=>label.toLowerCase().includes(query)) ||
+        metadata.find(label=>parts.some(part=>!entry.title.toLowerCase().includes(part) && label.toLowerCase().includes(part))) || "";
+    }
     matches = entries.filter(entry=>eligible(entry) && contains(entry)).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
@@ -207,6 +247,10 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
         button.onclick=action;
         status.append(button);
       };
+      const locations=titleOnly.checked && entries.filter(entry=>eligible(entry) && contains(entry,true)).length;
+      const relaxed=outcome.value && entries.filter(entry=>contains(entry)).length;
+      if (locations) offer("Include locations ("+locations+")",()=>{titleOnly.checked=false;filter();input.focus();});
+      if (relaxed) offer("Any status ("+relaxed+")",()=>{outcome.value="";filter();input.focus();});
       if (outcome.value==="failed" && entries.some(entry=>eligible(entry,"commands") && contains(entry)))
         offer("Show chats with failed commands",()=>{outcome.value="commands";filter();input.focus();});
       if (parts.length<=12 && query.length<=160) {
@@ -235,7 +279,8 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
   };
-  input.oninput = outcome.onchange = titleOnly.onchange = notes.onchange = filter;
+  input.oninput=()=>{either=false;filter();};
+  outcome.onchange = titleOnly.onchange = notes.onchange = filter;
   by("clearJumpOutcome").onclick=()=>{ outcome.value=""; filter(); input.focus(); };
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
@@ -255,7 +300,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
     entries = [];
     loaded = false;
     input.value = outcome.value = "";
-    titleOnly.checked=notes.checked=false;
+    pausedNotes=either=titleOnly.checked=notes.checked=false;
     filter();
     status.textContent = "Loading projects and chats…";
     dialog.showModal();
@@ -263,7 +308,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
     try {
       const snapshot = await api.sidebarConversations();
       if (ticket !== request || !dialog.open) return;
-      entries = workspaceJumpEntries(snapshot,listSections(),listRules());
+      entries = workspaceJumpEntries(snapshot,listSections(),listRules(),needsConversationReview);
       for (const entry of entries) if (entry.kind==="chat") Object.assign(entry,reviewInfo(entry.row));
       loaded = true;
       filter();
@@ -342,6 +387,26 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   rules.createMessage=search=>show({name:search.query.slice(0,100),search});
   rules.fork=rule=>show(rule,true);
   let previewTimer, autoName;
+  function checkName() {
+    const warning=by("filterNameClash"), value=name.value.trim();
+    const used=text=>[...rules.values()].find(rule=>rule.id!==editing && rule.name.toLowerCase()===text.toLowerCase());
+    const existing=used(value);
+    warning.hidden=!existing;
+    warning.replaceChildren();
+    if (!existing) return;
+    let suffix=2;
+    const candidate=()=>value.slice(0,100-String(suffix).length-1)+" "+suffix;
+    while (used(candidate())) suffix++;
+    const unique=document.createElement("button"), inspect=document.createElement("details"), summary=document.createElement("summary");
+    unique.type="button";
+    unique.textContent="Use "+candidate();
+    unique.onclick=()=>{name.value=candidate();name.oninput();name.focus();};
+    summary.textContent="Inspect existing filter";
+    const projectName=listProjects().find(project=>project.id===existing.projectId)?.name;
+    inspect.append(summary,[existing.search?.query || existing.title,existing.status || "Any status",...(existing.statuses || []),projectName,
+      existing.search?.scope || existing.scope].filter(Boolean).join(" · "));
+    warning.append("That name is already in use. ",unique,inspect);
+  }
   function preview() {
     clearTimeout(previewTimer);
     const signature=savedFilterSignature(criteria());
@@ -387,6 +452,16 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     const count=document.createElement("strong");
     count.textContent=rows.length ? rows.length+" matching chat"+(rows.length===1 ? "" : "s") : "No matches yet. Save to watch for future chats.";
     region.append(count);
+    if (!rows.length && status.value) {
+      const unrestricted=matches({...criteria(),status:"",statuses:[]});
+      if (unrestricted?.length) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent="Any status ("+unrestricted.length+")";
+        button.onclick=()=>{status.value="";suggestName();status.focus();};
+        region.append(" ",button);
+      }
+    }
     if (baseline) {
       const key=row=>JSON.stringify([row.projectId ?? null,row.folder,row.treeId ?? null,row.sessionId]);
       const old=new Set(baseline.map(key)), current=new Set(rows.map(key));
@@ -541,9 +616,11 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       picked.append(remove);
     }
     const labels=[status.selectedOptions[0].textContent,...checks.filter(input=>input.checked && !input.disabled).map(input=>input.parentElement.textContent)];
-    const next = (labels.join(" or ")+(project.value ? " in "+project.selectedOptions[0].textContent : "")).slice(0,100);
+    const next = ([titleQuery.value.trim(),labels.join(" or "),scope.value!=="all" && scope.selectedOptions[0]?.textContent,
+      every.checked && "All words",whole.checked && "Whole word",exact.checked && "Match case"].filter(Boolean).join(" · ")+(project.value ? " in "+project.selectedOptions[0].textContent : "")).slice(0,100);
     preview();
-    if (!name.value.trim() || name.value === suggested) name.value = next;
+    if (!search && autoName && (!name.value.trim() || name.value === suggested)) name.value = next;
+    checkName();
     suggested = next;
     name.setCustomValidity("");
   }
@@ -551,6 +628,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   function show(rule,duplicate=false,results) {
     baseline=results;
     by("workspaceFilterDelta").textContent="";
+    autoName=!rule;
     search=rule?.search && structuredClone(rule.search);
     const editor=by("messageCriteria");
     editor.hidden=editor.disabled=!search;
@@ -572,7 +650,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       query.value=search.query;
       query.oninput=()=>{
         search.query=query.value.trim();
-        if (autoName) {name.value=search.query.slice(0,100);name.setCustomValidity("");}
+        if (autoName) {name.value=search.query.slice(0,100);name.setCustomValidity("");checkName();}
         preview();
       };
       by("useQueryName").onclick=()=>{autoName=true;query.oninput();name.focus();};
@@ -599,8 +677,8 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     dialog.showModal();
   }
   project.onchange = status.onchange = suggestName;
-  titleQuery.oninput=scope.onchange=every.onchange=whole.onchange=exact.onchange=preview;
-  name.oninput = () => {autoName=false;name.setCustomValidity("");};
+  titleQuery.oninput=scope.onchange=every.onchange=whole.onchange=exact.onchange=suggestName;
+  name.oninput = () => {autoName=false;name.setCustomValidity("");checkName();};
   by("workspaceFilterCancel").onclick = () => dialog.close();
   by("workspaceFilterForm").onsubmit = event => {
     event.preventDefault();

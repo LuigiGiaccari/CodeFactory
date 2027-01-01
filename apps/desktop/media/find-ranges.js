@@ -83,11 +83,19 @@ function revealTranscriptMatch(chat,group,range) {
 function conversationAlternatives(query) {
   const text=query.trim();
   if (text.includes('"')) return;
+  const range=/^(.+?\s+)(\d+)\s*[-–]\s*(\d+)$/.exec(text);
+  if (range) {
+    const [,prefix,first,last]=range;
+    const length=BigInt(last)-BigInt(first)+1n;
+    if (length>=2n && length<=16n)
+      return Array.from({length:Number(length)},(_,i)=>prefix+String(BigInt(first)+BigInt(i)).padStart(first.startsWith("0") ? first.length : 0,"0"));
+  }
   const parts=text.split(/\s+or\s+/i);
   if (parts.length<2 || !parts.every(Boolean)) return;
   const prefix=/^(.+?\s+)\d+$/.exec(parts[0])?.[1];
   return parts.map(part=>prefix && /^\d+$/.test(part) ? prefix+part : part);
 }
+if (typeof module!=="undefined") module.exports={conversationAlternatives};
 
 function conversationSearchTerms(query) {
   return Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]);

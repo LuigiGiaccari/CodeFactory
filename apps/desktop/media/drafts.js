@@ -384,6 +384,31 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
     return [...keys];
   }
+  // Keep the search index for private queues and pasted text inside this renderer.
+  function draftParts(key,body) {
+    const load=name=>{
+      try {
+        const value=JSON.parse(storage.getItem(prefix+key+"."+name) || "[]");
+        return Array.isArray(value) ? value : Array.isArray(value?.ranges) ? value.ranges : [];
+      } catch {return [];}
+    };
+    const pending=load("pending").filter(item=>item && typeof item.text==="string");
+    const queueState=storage.getItem(prefix+key+".queuePaused")==="1" ? "Paused" :
+      key===currentKey && by("followupQueueState").textContent==="Automatic" ? "Automatic" : "Held";
+    const blocks=[];
+    let instruction="", previous=0;
+    for (const range of load("pastes")) {
+      if (!Array.isArray(range)) continue;
+      const [start,length,id,quote]=range;
+      if (quote!=null || !Number.isSafeInteger(start) || !Number.isSafeInteger(length) || !Number.isSafeInteger(id) ||
+          start<previous || length<1 || start+length>body.length) continue;
+      instruction+=body.slice(previous,start);
+      previous=start+length;
+      const source=body.slice(start,previous);
+      blocks.push({id,start,source,lines:source.split(/\r\n?|\n/).length});
+    }
+    return {pending,queueState,blocks,instruction:instruction+body.slice(previous)};
+  }
   function localDraft(key) {
     const queue=storage.getItem(prefix+key+".pending");
     const files=privateFiles.get(key)?.map(({id,name,path,range})=>({id,name,path,range}));
@@ -1193,7 +1218,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     let savedCount=0;
     const needle=query.value.trim().toLowerCase();
     const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
-    const types=[["","All contents",()=>true],["files","With files",row=>row.files.length],["side","Side questions",row=>row.sideQuestion && !row.edit],["edit","Prompt edits",row=>row.edit]];
+    const types=[["","All contents",()=>true],["files","With files",row=>row.files.length],["side","Side questions",row=>row.sideQuestion && !row.edit],["edit","Prompt edits",row=>row.edit],["queue","Queued work",row=>row.queued]];
     for (const [i,[,label,test]] of types.entries()) kind.options[i].textContent=label+" ("+rows.filter(test).length+")";
     const active=Number(!!project.value)+Number(!!folder.value)+Number(allWords.checked)+Number(!!kind.value);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
@@ -1212,7 +1237,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const body=row.text.toLowerCase(), fileNeedle=needle.replaceAll("\\","/");
       const inFile=(file,term)=>file.name.toLowerCase().includes(term) || file.path?.toLowerCase().includes(term);
       const matchesFile=file=>terms(fileNeedle).some(term=>inFile(file,term));
-      if (!(row.remote && row.edit) && !words.every(term=>body.includes(term) || title.toLowerCase().includes(term) ||
+      const queued=row.pending || [], blocks=row.blocks || [];
+      const queueHits=needle ? queued.map((item,index)=>({item,index})).filter(({item})=>
+        words.some(term=>item.text.toLowerCase().includes(term))) : [];
+      if (!(row.remote && row.edit) && !words.every(term=>body.includes(term) ||
+          queueHits.some(({item})=>item.text.toLowerCase().includes(term)) || title.toLowerCase().includes(term) ||
           row.files.some(file=>inFile(file,term.replaceAll("\\","/"))))) continue;
       const found=needle && pattern(needle).exec(row.text);
       const index=found ? found.index : -1;
@@ -1246,12 +1275,18 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const duplicate=row.sessionId && rows.some(other=>other.sessionId && other.sessionId!==row.sessionId && other.title===row.title);
       const privacy=text("small",(row.private ? row.remote ? "Only in tab "+row.tab : "Only in this tab" : "Saved")+
         (duplicate ? " · #"+row.sessionId.slice(0,8) : "")+
-        (row.queued ? " · Queued follow-up" : ""));
+        (queued.length ? " · "+queued.length+" queued · "+row.queueState : row.queued ? " · Queued follow-up" : ""));
       privacy.className="draft-storage";
       privacy.append(" · ",stamp);
       li.addEventListener("focusin",()=>{detail.textContent=description+" · "+(stamp.title || stamp.textContent);});
       li.addEventListener("focusout",()=>{detail.textContent="";});
-      if (row.text) {
+      if (blocks.length) {
+        const instruction=row.instruction.trim();
+        if (instruction) button.append(text("span",instruction.slice(0,320),mark));
+        const count=blocks.reduce((sum,block)=>sum+block.lines,0);
+        const description=blocks.length+(blocks.length===1 ? " paste" : " pastes")+" · "+count+(count===1 ? " line" : " lines");
+        button.append(text("small",description+" · "+blocks[0].source.split("\n")[0].slice(0,80),mark));
+      } else if (row.text) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
         // Keep private excerpts inside the explicitly opened draft search.
@@ -1285,8 +1320,20 @@ function createDraftBrowser(by,api,storage,showComposer) {
           part.title=file.path || file.name;
           files.append(part);
         }
-        if (matching.length) button.append(files);
-        else {
+        if (matching.length) {
+          if(row.files.length>1) files.prepend(matching.length+" of "+row.files.length+" matched · ");
+          button.append(files);
+          if (matching.length<row.files.length) {
+            attachments=document.createElement("details");
+            attachments.className="draft-attachments";
+            attachments.append(text("summary","Show all "+row.files.length+" files"));
+            for (const file of row.files) {
+              const name=text("bdi",file.path || file.name,mark);
+              name.className="draft-files";
+              attachments.append(name);
+            }
+          }
+        } else {
           attachments=document.createElement("details");
           attachments.className="draft-attachments";
           const excerpts=row.files.filter(file=>file.range).length;
@@ -1309,21 +1356,30 @@ function createDraftBrowser(by,api,storage,showComposer) {
           attachments.append(summary,files);
         }
       }
-      const open=async()=>{
+      const open=async(event,jump)=>{
         if (opening) return;
         opening=true;
         try {
-          const hit=preview.open ? (row.text ? textMatch : undefined) :
+          const hit=jump ? jump.hit : preview.open ? (row.text ? textMatch : undefined) :
             found ? {start:index,text:found[0]} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
-          if (!target.remote && (row.edit || hit)) {
+          if (!target.remote && (row.edit || hit || jump)) {
             if (!await resumeLocalMatch(row,target.targetId,hit)) return;
           } else await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
           if (by("tabSwitcher").open) by("tabSwitcher").close();
           dialog.close();
-          if (!target.remote) resumeComposer(hit);
+          if (!target.remote) {
+            resumeComposer(jump?.paste ? {...hit,edit:true} : hit);
+            if (jump?.entry) {
+              const entry=[...by("pendingTurns").querySelectorAll(".queue-summary")].find(node=>node.dataset.queueId===jump.entry.id);
+              if (entry && !entry.disabled) {
+                if (entry.ariaExpanded!=="true") entry.click();
+                by("pendingTurns").querySelector(".queue-summary[aria-expanded=true]")?.scrollIntoView({block:"nearest"});
+              } else by("status").textContent="The queued entry changed or is being edited.";
+            }
+          }
         } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
         finally {opening=false;}
       };
@@ -1562,6 +1618,37 @@ function createDraftBrowser(by,api,storage,showComposer) {
       }
       if (row.originalEditor) li.append(actions.querySelector(".original-editor"));
       if (attachments) li.append(attachments);
+      if (queueHits.length) {
+        const group=document.createElement("details");
+        group.className="draft-attachments";
+        group.open=true;
+        group.append(text("summary",queueHits.length+" of "+queued.length+" queued entries matched"));
+        for (const {item,index} of queueHits) {
+          const jump=text("button","Open entry "+(index+1)+" · "+item.text.slice(0,90),mark);
+          jump.type="button";
+          jump.className="draft-pending";
+          jump.onclick=()=>open(null,{entry:item});
+          group.append(jump);
+        }
+        li.append(group);
+      }
+      if (needle) for (const block of blocks) {
+        const hits=[...block.source.matchAll(pattern(needle))];
+        if (!hits.length) continue;
+        const group=document.createElement("div");
+        group.className="draft-paste-results";
+        const matches=hits.length+(hits.length===1 ? " match" : " matches");
+        group.append(text("small","Paste "+block.id+" · "+matches));
+        for (const [label,match] of [["Open first",hits[0]],["Open last",hits.at(-1)]]) {
+          const hit={start:block.start+match.index,text:match[0]};
+          const jump=text("button",label);
+          jump.type="button";
+          jump.onclick=()=>open(null,{hit,paste:true});
+          group.append(jump);
+          if (hits.length===1) break;
+        }
+        li.append(group);
+      }
       if (row.pendingMentions && !row.edit) {
         const pending=text("button",row.pendingMentions+" · Review in chat");
         pending.className="draft-pending";
@@ -1645,7 +1732,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         // Two tabs may have the exact same key, especially for a first draft.
         if (row.remote) return row;
         const local=localDraft(row.key);
-        return {...row,pendingMentions:local.pendingMentions,copyName:local.copyName,copyKey:local.copyKey,revision:local.revision || (!local.text && !local.files && row.revision),
+        return {...row,...draftParts(row.key,local.text || row.text),pendingMentions:local.pendingMentions,copyName:local.copyName,copyKey:local.copyKey,revision:local.revision || (!local.text && !local.files && row.revision),
           sideQuestion:local.sideQuestion || row.sideQuestion,private:row.private && !local.saved,queued:local.queued || row.queued,
           text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
       }).filter(row=>row.edit || row.text.trim() || row.files.length || row.queued);

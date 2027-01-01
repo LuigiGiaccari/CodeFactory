@@ -160,7 +160,7 @@ function conversationCitationLocation(target) {
 
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, imageReference, codeBlock = editorCodeBlock, tableControls, decorateCell, headingOffset = 0, interactiveLinks = true,
+function markdownReply(body, { fileReference, imageReference, codeBlock = editorCodeBlock, tableControls, decorateCell, headingOffset = 0, interactiveLinks = true, sourceBlock,
     element = name => document.createElement(name), webLink = conversationWebLink, citation = (label,target)=>conversationCitation(label,target) } = {}) {
   const tokens = new RegExp([
     ...conversationLinkPatterns,
@@ -168,6 +168,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
     conversationPathPattern,
   ].join("|"), "giu");
 
+  let sourceLine=0;
   function inline(parent, text, depth = 0, links = interactiveLinks) {
     if (depth >= 8) { parent.append(text); return; }
     let start = 0;
@@ -289,6 +290,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
       }
       headerCandidate = text.includes("|") ? {text, ending, previousLength} : undefined;
       hardBreak = /(?: {2,}|(?<!\\)\\)$/.test(text);
+      sourceBlock?.(paragraph,sourceLine);
       inline(paragraph, hardBreak ? text.replace(/(?: {2,}|\\)$/, "") : text);
     }
 
@@ -367,6 +369,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
         const level = underline[1][0] === "=" ? 1 : 2;
         const title = element("h" + Math.min(level + headingOffset, 6));
         for (const child of Array.from(paragraph.childNodes)) title.append(child);
+        sourceBlock?.(title,sourceLine,paragraph);
         paragraph.replaceWith(title);
         paragraph = undefined;
         return;
@@ -396,6 +399,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
         else {
           const title = element("h" + Math.min(heading[1].length + headingOffset, 6));
           inline(title, heading[2].replace(/\s+#+\s*$/, ""));
+          sourceBlock?.(title,sourceLine);
           container.append(title);
         }
         return;
@@ -425,11 +429,13 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
           entry.className = "reply-task";
           entry.append(check, " ");
         }
+        sourceBlock?.(entry,sourceLine);
         inline(entry, task ? task[2] : item[4]);
         return;
       }
       if (lists.length && text.length - text.trimStart().length > lists.at(-1).indent) {
         lists.at(-1).entry.append(" ");
+        sourceBlock?.(lists.at(-1).entry,sourceLine);
         inline(lists.at(-1).entry, text.trimStart());
         return;
       }
@@ -458,6 +464,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
         preview = undefined;
         pending += chunk.slice(start, end);
         const crlf = pending.endsWith("\r");
+        sourceLine++;
         root.line(crlf ? pending.slice(0, -1) : pending, crlf ? "\r\n" : "\n");
         pending = "";
         start = end + 1;
@@ -467,7 +474,7 @@ function markdownReply(body, { fileReference, imageReference, codeBlock = editor
       if (finished) {
         preview?.remove();
         preview = undefined;
-        if (pending) root.line(pending, "");
+        if (pending) { sourceLine++; root.line(pending, ""); }
         pending = "";
       } else if (tail) {
         if (!preview) {

@@ -13,7 +13,7 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
     dialog.showSaveDialog=async()=>({canceled:false,filePath:file});
   },file);
   try {
-    await panel.getByRole("button",{name:"Copy summary"}).click();
+    await panel.getByRole("button",{name:"Copy whole conversation summary"}).click();
     await panel.locator("#summaryStatus").filter({hasText:"Summary copied"}).waitFor();
     const copied=await app.evaluate(()=>globalThis.usageTestActions.text);
     assert.ok(copied.includes("Provider calls: "+calls));
@@ -37,6 +37,7 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
     const rect=button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
   }),"Usage close button remains reachable after scrolling");
+  const history=await panel.locator("#usageInferenceDetails").evaluate(section=>Number(section.open));
   const reopened=await panel.evaluate(async dialog=>{
     const trigger=document.getElementById("openInsights");
     const previousClose=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
@@ -52,12 +53,12 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
     await previousClose;
     return {focusRestored,expandedAtOpen,topAtOpen,dialogOpen:dialog.open,requestsOpened,requestsOpen:requests.open};
   });
-  assert.deepEqual(reopened,{focusRestored:true,expandedAtOpen:0,topAtOpen:0,dialogOpen:true,requestsOpened:true,requestsOpen:true});
+  assert.deepEqual(reopened,{focusRestored:true,expandedAtOpen:history,topAtOpen:0,dialogOpen:true,requestsOpened:true,requestsOpen:true});
   await close.click();
   assert.ok(await trigger.evaluate(button=>button===document.activeElement));
   await trigger.press("Enter");
   await panel.waitFor();
-  assert.equal(await panel.locator(".usage-section[open]").count(),0);
+  assert.equal(await panel.locator(".usage-section[open]").count(),history);
   await close.press("Escape");
   assert.ok(await trigger.evaluate(button=>button===document.activeElement));
   await trigger.press("Enter");

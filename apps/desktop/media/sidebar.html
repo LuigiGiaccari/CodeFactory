@@ -458,6 +458,7 @@
         <button id="sideRemoveDraft" type="button" class="side-small">Remove draft</button>
       </details>
       <button id="sideUndoAddress" type="button" class="side-small" hidden>Undo removal</button>
+    <div id="annotationFailure" hidden role="alert"><span></span> <button id="annotationRetry" type="button">Retry capture</button></div>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
     <button id="sideRetryHttp" type="button" class="side-small" hidden>Try HTTP</button>
     <details id="sidePopup" open hidden><summary></summary>
@@ -636,6 +637,9 @@
         </select>
         <span id="diffSideSummary" role="status"></span>
         <label id="diffHeaders" hidden><input type="checkbox"> Include <span></span></label>
+        <button type="button" class="side-small" id="diffOtherSide" hidden></button>
+        <button type="button" class="side-small" id="diffSearchOrigin" hidden></button>
+        <details id="diffDuplicates" hidden><summary></summary><div></div></details>
         <button type="button" class="side-small" id="diffRestoreTarget" hidden>Return to requested position</button>
         <div class="diff-find-picker">
           <span id="projectDiffFileCount"></span>
@@ -734,6 +738,8 @@
       <label hidden><input type="checkbox" id="sideCsvPin"> Pin first column</label>
       <label hidden><input type="checkbox" id="sideCsvSpaces"> Show spaces and empty fields</label>
       <label hidden>Missing <select id="sideCsvMissing" aria-label="Filter missing values"></select></label>
+      <label hidden>Reason <select id="sideCsvReason" aria-label="Missing value type"></select></label>
+      <button id="sideCsvInterval" type="button" class="side-small" hidden></button>
       <span id="sideCsvHidden" role="status"></span>
       <span id="sideCsvStatus" role="status"></span>
       <button id="sideCsvRestore" type="button" class="side-small" hidden></button>
@@ -804,7 +810,12 @@
   </div>
   <div class="jump-options">
     <label class="jump-title-only"><input type="checkbox" id="jumpTitlesOnly"> Search only titles</label>
-    <label class="jump-title-only" title="Search private reminders for this pass on this device only"><input type="checkbox" id="jumpNotes"> Search review notes</label>
+    <label class="jump-title-only" title="Search private reminders for this pass on this device only"><input type="checkbox" id="jumpNotes" aria-describedby="jumpNotesReason"> Search review notes</label>
+  </div>
+  <div class="jump-options" id="jumpActions" hidden>
+    <small id="jumpNotesReason" hidden>Review notes paused while searching titles only.</small>
+    <button id="jumpAlternative" class="side-small" type="button" hidden></button>
+    <button id="jumpReset" class="side-small" type="button" hidden>Reset filters</button>
   </div>
   <div id="workspaceJumpLocation" hidden>
     <strong></strong>
@@ -855,6 +866,7 @@
     <div id="workspaceRulePreview" class="side-muted" role="status"></div>
     <button id="duplicateFilter" class="side-small" type="button" hidden></button>
     <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
+    <div id="filterNameClash" role="status" hidden></div>
     <button id="useQueryName" class="side-small" type="button" hidden>Use query as name</button>
     <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
   </form>
@@ -1010,6 +1022,7 @@
   <p id="annotationHelp">Drag to select. Drag inside to move or an edge to resize. Use arrows to move and Shift + arrows to resize.</p>
   <div id="annotationSource">
     <label>Zoom source <select id="captureZoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <button id="annotationFrame" type="button" hidden>Frame current match</button>
     <div><canvas id="annotationCanvas" tabindex="0" aria-label="Select preview region" aria-describedby="annotationHelp"></canvas></div>
   </div>
   <div><span id="annotationRegion" aria-live="polite"></span> <button id="undoCrop" type="button" hidden>Undo crop</button></div>
@@ -1300,8 +1313,20 @@
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
   <h2 id="sideShareTitle">Share conversation</h2>
   <p id="sideShareName"></p>
+  <div id="sideShareOrigin" class="side-muted" role="status"></div>
+  <details id="sideShareRange" hidden>
+    <summary>Preview and select turns</summary>
+    <div class="tools"><label>From <input type="number" min="1" id="sideShareStart"></label>
+      <label>To <input type="number" min="1" id="sideShareEnd"></label>
+      <button id="sideShareReset" type="button">All turns</button></div>
+    <div id="sideSharePreview"></div>
+  </details>
+  <small>App links open the full chat in Code Factory and require access to this local conversation.</small>
   <button id="sideShareLink" type="button">Copy CodeFactory conversation link</button>
+  <small>File links save Markdown where you choose. Recipients need access to that path.</small>
   <button id="sideShareFileLink" type="button">Save transcript and copy file link</button>
+  <button id="sideCleanCopy" type="button">Copy clean Markdown</button>
+  <small>For transfer back into Code Factory, use the Markdown transcript with import markers.</small>
   <button id="sideShareCopy" type="button">Copy Markdown transcript</button>
   <button id="sideShareSave" type="button">Export as Markdown…</button>
   <form method="dialog"><button>Cancel</button></form>
@@ -1327,6 +1352,7 @@
       </select>
       <label><input id="archiveWholeWord" type="checkbox"> Whole word</label>
       <label title="Match every word in the same message"><input id="archiveAllWords" type="checkbox"> All words</label>
+      <button id="archivePhrase" class="side-small" type="button" hidden>Exact phrase</button>
     </div>
     <span id="archiveActive" hidden></span>
     <button type="button" class="side-small" id="archiveSummary" title="Edit archive search" hidden></button>
@@ -1394,6 +1420,7 @@
   <form id="sideNameForm">
     <label for="sideNameInput" id="sideNameLabel">Conversation title</label>
     <input id="sideNameInput" type="text" maxlength="100" required autocomplete="off">
+    <div id="sideNameClash" role="status" hidden>Another chat has this title. Save to reuse it or choose a distinct name. <button id="sideNameSuffix" type="button"></button></div>
     <p id="sideNameError" class="side-muted" role="alert"></p>
     <button id="showExistingSection" type="button" hidden></button>
     <div><button id="sideNameCancel" type="button">Cancel</button><button id="sideNameSave" type="submit">Save</button></div>
@@ -1413,7 +1440,7 @@
   <div class="draft-filters" id="draftsScopeFilters">
     <select id="draftsProject" aria-label="Filter drafts by project"></select>
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
-    <select id="draftKind" aria-label="Draft contents"><option value="">All contents</option><option value="files">With files</option><option value="side">Side questions</option><option value="edit">Prompt edits</option></select>
+    <select id="draftKind" aria-label="Draft contents"><option value="">All contents</option><option value="files">With files</option><option value="side">Side questions</option><option value="edit">Prompt edits</option><option value="queue">Queued work</option></select>
     <label class="draft-words" id="draftGroupLabel"><input type="checkbox" id="draftGroup"> Group by chat</label>
     <label class="draft-words"><input type="checkbox" id="draftWords" title="Find each word anywhere in the title, text or filenames"> All words</label>
   </div>
@@ -1583,6 +1610,7 @@
       <small id="scheduleDraftMatchCount" role="status"></small>
       <div></div>
     </section>
+    <div id="scheduleRunSummary" class="side-muted" role="status" hidden></div>
     <button id="scheduleLaterRuns" type="button" hidden></button>
     <div id="scheduleOpenGroup" hidden>
       <label id="pickVisibleGroup"><input id="pickVisibleSchedules" type="checkbox" aria-controls="workspaceScheduleList"> <span></span></label>

@@ -301,6 +301,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
     assert.ok(await page.locator("#promptReplaceAll").isDisabled());
     await page.locator("#promptReplacement").fill("");
+    assert.ok(await page.locator("#promptReplaceAll").isDisabled());
+    assert.ok(await page.locator("#promptReplace").isDisabled());
+    await page.locator("#promptDelete").check();
     await page.locator("#promptQuery").fill("absent");
     assert.equal(await page.locator("#promptPreview").textContent(),"Preview 0 deletions");
     assert.ok(await page.locator("#promptPreview").isDisabled());

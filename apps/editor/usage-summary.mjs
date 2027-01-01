@@ -81,12 +81,13 @@ function callChanges([a,b]) {
       currency && b.cost?.currency ? "Different currencies" : "Unknown"]];
 }
 
-function exportScope({model,failures,order,callIndex,comparedCalls,markedCalls}) {
+function exportScope({model,failures,cause,order,callIndex,comparedCalls,markedCalls}) {
   if (markedCalls) return "Marked calls · "+markedCalls.length;
   if (comparedCalls) return "Compared calls #"+comparedCalls.join(" to #");
   if (callIndex) return "Selected call #"+callIndex;
   const sort=({tokens:"Most tokens",duration:"Slowest"})[order] || (order ? "Highest "+order.slice(5)+" cost" : "Chronological");
-  return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",sort].join(" · ");
+  return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",
+    cause && ({providers:"Provider failures",cancelled:"Cancellations",unknown:"Unknown failures",provider:"Other provider failures"}[cause] || cause),sort].filter(Boolean).join(" · ");
 }
 
 // Keep untrusted model labels as text when opened by a spreadsheet.

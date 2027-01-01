@@ -100,6 +100,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   }
   if (client==="desktop") get("routerEditor").classList=new ClassList();
   if (client==="desktop") get("resourceRows").classList=new ClassList();
+  get("editConversationBudget").classList={add(){},remove(){}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:tag=>({
     tag,
     insertRow(){const row=document.createElement("tr");this.append(row);return row;},
@@ -125,10 +126,11 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
     document,sidebarGlyph:()=>document.createElement("svg"),createTranscriptFind:()=>({close(){}})
   });
-  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",
-    {document,setTimeout,clearTimeout,queueMicrotask});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
+  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",
+    {document,Option,setTimeout,clearTimeout,queueMicrotask});
+  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,
+    setInterval:(fn,delay)=>setInterval(fn,delay).unref(),clearInterval,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
     requestAnimationFrame:callback=>setImmediate(()=>callback(performance.now())),
     markdownReply:()=>({append(){}}),showConversationPrompt:(node,text)=>{node.textContent=text;},
     ...(client==="editor" && {acquireVsCodeApi:()=>transport})});
@@ -1149,7 +1151,8 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).failure.httpStatus,503);
   assert.equal(ui.get("inferenceFailure").hidden,false);
-  assert.equal(ui.get("inferenceFailureReason").textContent,"HTTP 503");
+  if(client==="desktop") assert.match(ui.get("inferenceFailureReason").textContent,/^HTTP 503 · Routing decision unknown.*Retry eligibility unknown/);
+  else assert.equal(ui.get("inferenceFailureReason").textContent,"HTTP 503");
   ui.get("inferenceChart").children[1].onclick();
   assert.equal(ui.get("inferenceFailure").hidden,true);
   assert.equal(ui.get("inferenceFailureReason").textContent,"");
@@ -1282,7 +1285,8 @@ for (const client of ["desktop","editor"]) test(client+" shows the conversation 
   ]);
   ui.receive({type:"cost",cost:{...cost,budget}});
   assert.equal(button.textContent,"Cost ~USD 0.0123 / USD 5 · EUR 0.2 · partial cost");
-  assert.equal(button["aria-description"],undefined);
+  if(client==="desktop") assert.match(button["aria-description"],/EUR 0\.2 reported.*USD 0\.0123 estimated.*1 unpriced call/);
+  else assert.equal(button["aria-description"],undefined);
   ui.click("editConversationBudget");
   assert.equal(ui.active(),"insightsDialog");
   assert.equal(ui.get("usageBudgetDetails").open,true);
@@ -2489,7 +2493,10 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("routerUnsaved").textContent,/Conversation.*Custom order/);
     ui.click("routerClose");
     assert.ok(ui.get("settingsDiscardDialog").open);
-    assert.match(ui.get("settingsDiscardHeading").textContent,/Conversation.*Custom order/);
+    if(client==="desktop") {
+      assert.equal(ui.get("settingsDiscardHeading").textContent,"Close with unsaved orders?");
+      assert.match(ui.get("leavingOrders").children[0].textContent,/Conversation/);
+    } else assert.match(ui.get("settingsDiscardHeading").textContent,/Conversation.*Custom order/);
     ui.click("settingsKeepEditing");
     assert.ok(ui.get("routerDialog").open);
     assert.deepEqual(rows(),["b","a"]);

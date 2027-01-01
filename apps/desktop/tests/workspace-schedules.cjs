@@ -375,6 +375,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await save.textContent(),"Save 4 runs");
     assert.ok(await interval.isEnabled());
     assert.equal(await message.inputValue(),"Compare the published release notes.");
+    const transfer=manager.locator("#scheduleTransfer");
+    assert.ok(await save.isDisabled(),"A pending scope decision must block saving.");
+    assert.match(await transfer.innerText(),/Run 2[\s\S]*Compare the published release notes\./);
+    await transfer.getByRole("button",{name:"Stay here"}).click();
+    assert.ok(await transfer.isHidden());
+    assert.equal(await editRun.inputValue(),"0");
+    assert.equal(await save.textContent(),"Save 4 runs");
+    assert.ok(await save.isEnabled());
     const moved=await changeElsewhere(edited,{nextAt:edited.nextAt+1800001});
     await save.click();
     await row.getByText("Compare the published release notes.").waitFor();

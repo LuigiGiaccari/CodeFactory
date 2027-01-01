@@ -328,7 +328,7 @@ function attachmentTextPreview(source,toggle,rendered) {
 function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
-  let draft, expanded = false, items = [], largestId, largestShare;
+  let draft, expanded = false, items = [], largestId, largestShare, fileTokens;
   const info=by("composerInfo"), settings=info.parentElement, header=toggle.parentElement;
   // Measure the actual remainder after the count and live usage controls.
   // Visibility leaves the flex measurement unchanged as the estimate updates.
@@ -377,7 +377,22 @@ function draftItemDisclosure(by) {
       others.append(largestShare,units);
     }
     toggle.setAttribute("aria-describedby","draftFileCost draftFileNames draftFileOthers");
-    toggle.title = [label,...names.map(name=>name===largest?.name ? name+" · "+others.textContent : name)].join("\n");
+    let cost="";
+    if (pastes && (Number.isFinite(fileTokens) || !total)) {
+      const pasted=[...excerpts.children].reduce((sum,item)=>sum+Number(item.dataset.tokens || 0),0);
+      cost="≈"+((fileTokens || 0)+pasted).toLocaleString()+" tokens · "+(total ? "files + pastes" : "pasted text");
+      estimate.textContent="· "+cost;
+      estimate.title="Pasted text ≈"+pasted.toLocaleString()+" tokens (4 bytes per token). Excludes conversation history.";
+    } else {
+      estimate.replaceChildren();
+      estimate.removeAttribute("title");
+      if (Number.isFinite(fileTokens) && total) {
+        const unit=document.createElement("span");
+        unit.textContent="file ";
+        estimate.append("· ≈"+fileTokens.toLocaleString()+" ",unit,"tokens");
+      }
+    }
+    toggle.title = [label,cost,...names.map(name=>name===largest?.name ? name+" · "+others.textContent : name)].filter(Boolean).join("\n");
     if (largest) toggle.dataset.hint=largest.name+" · "+others.textContent;
     else delete toggle.dataset.hint;
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
@@ -393,11 +408,12 @@ function draftItemDisclosure(by) {
     update(key,next) {
       if (draft!==key) { draft=key; expanded=false; }
       items=next;
-      largestId=undefined;
+      largestId=fileTokens=undefined;
       render();
     },
-    setLargest(id,share) {
-      if (id===largestId && share===largestShare) return;
+    setLargest(tokens,id,share) {
+      if (id===largestId && share===largestShare && tokens===fileTokens) return;
+      fileTokens=tokens;
       largestId=id;
       largestShare=share;
       render();
@@ -928,6 +944,7 @@ function createAttachmentChips(by, post, review) {
   function clearShare() {
     for (const open of list.querySelectorAll(".attachment-open[data-share]")) {
       delete open.dataset.share;
+      open.querySelector(".attachment-tokens")?.removeAttribute("title");
       open.querySelector(".file-share")?.remove();
       describeAttachment(open);
     }
@@ -1611,14 +1628,7 @@ function createAttachmentChips(by, post, review) {
         known++;
         if (tokens>max) {largest=chip; max=tokens;}
       }
-      const text=by("draftFileCost");
       const complete=known===list.childElementCount;
-      text.replaceChildren();
-      if (complete && largest) {
-        const unit=document.createElement("span");
-        unit.textContent="file ";
-        text.append("· ≈"+total.toLocaleString()+" ",unit,"tokens");
-      }
       if (total && known>1) for (const chip of list.children) {
         const tokens=costs.get(chip.dataset.id);
         if (!Number.isFinite(tokens) || tokens<0) continue;
@@ -1626,6 +1636,7 @@ function createAttachmentChips(by, post, review) {
         const percent=100*tokens/total;
         const share=Math.round(percent)+"%";
         const title=share+" of "+(complete ? "" : "known ")+"file tokens";
+        cost.title=title;
         if (chip===largest) {
           const mark=document.createElement("span");
           mark.className="file-share";
@@ -1638,8 +1649,8 @@ function createAttachmentChips(by, post, review) {
         open.dataset.share=title;
         describeAttachment(open);
       }
-      if (complete && total && max>total/2) disclosure.setLargest(largest.dataset.id,Math.round(100*max/total)+"%");
-      else disclosure.setLargest();
+      if (complete && total && max>total/2) disclosure.setLargest(total,largest.dataset.id,Math.round(100*max/total)+"%");
+      else disclosure.setLargest(complete ? total : undefined);
     },
     annotationText(id,caption) {
       const offer=by("keepAnnotation");
@@ -2352,6 +2363,9 @@ function setupPermissionLayout(by) {
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
   const summaryActions=usageDialog.querySelector(".usage-exports"), summaryToggle=by("summaryToggle"), summaryMenu=by("summaryMenu");
+  by("copySummary").textContent="Copy whole conversation summary";
+  by("copySummary").after(by("copyMatchingCalls"));
+  by("inferenceFailure").append(" ",by("copyFailure"));
   const compactUsage=matchMedia("(max-width: 650px)");
   by("saveSummary").textContent="Export summary (Markdown)";
   function fitSummaryActions() {
@@ -2397,7 +2411,14 @@ function setupPermissionLayout(by) {
   new ResizeObserver(()=>{
     usageDialog.style.setProperty("--call-nav-height",navigation.offsetHeight+"px");
   }).observe(navigation);
-  historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
+  historyHeader.after(by("matchingUsage"),by("usageCauses"),by("exportCallOptions"));
+  historyHeader.before(by("interveningCalls"));
+  historyDetails.querySelector("summary").after(by("usageOverviewBack"));
+  by("usageOverviewBack").onclick=()=>{
+    historyDetails.open=false;
+    usageBody.scrollTop=0;
+    by("closeInsights").focus({preventScroll:true});
+  };
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
   // Only repair a clipped meter after changing layout. Never snap a user's scroll.
   function alignHistory() {
@@ -2517,8 +2538,24 @@ function setupPermissionLayout(by) {
   }
   resetUsageView();
   // A queued close event can arrive after the next visit has already opened.
+  const expandedHistories=new Set();
+  const api = window.codefactory;
+  let usageChat;
+  window.codefactory.onMessage(message=>{
+    if (message.type==="location") usageChat=message.draftKey;
+  });
   usageDialog.addEventListener("beforetoggle",event=>{
-    if (event.newState==="closed") resetUsageView();
+    if (event.newState==="closed") {
+      if (usageChat && historyDetails.open) expandedHistories.add(usageChat);
+      else expandedHistories.delete(usageChat);
+      resetUsageView();
+    } else if (expandedHistories.has(usageChat)) {
+      historyDetails.open=true;
+      requestAnimationFrame(()=>{
+        if (usageDialog.open && historyDetails.open && !budgetSection.open)
+          (by("inferenceFailure").hidden ? historyDetails : by("inferenceFailure")).scrollIntoView({block:"center"});
+      });
+    }
   });
   by("setup").addEventListener("click", () => settings.close());
   // Swap native dialogs rather than nesting them. Detail dialogs keep their
@@ -2560,15 +2597,50 @@ function setupPermissionLayout(by) {
       destination=null;
     });
   }
-  const api = window.codefactory;
   const removalDialog = by("chatRemovalDialog");
   let removalRequest;
   function finishRemoval(choice) {
     const request = removalRequest;
     removalRequest = undefined;
     removalDialog.close();
+    if (request?.resolve) {request.resolve(choice);return;}
     if (request) api.postMessage({type:"resolveChatRemoval",conversationKey:request.conversationKey,ticket:request.ticket,choice});
   }
+  let sidebarDecision,removalDraftKey;
+  const removalAttachments=new Set();
+  function showRemovalDetail(preview,draft,hasDraft) {
+    const details=by("chatRemovalDraft");
+    details.hidden=!hasDraft;
+    details.open=false;
+    details.querySelector("p").textContent=draft || "Review attachments and queued messages in the chat before deleting.";
+    by("chatRemovalDetail").textContent=[preview?.project,preview?.turns?.[0]?.prompt,preview?.key?.split(".").at(-1)?.slice(0,8),
+      hasDraft ? "Unsent draft" : "No unsent draft in this tab"].filter(Boolean).join(" · ");
+  }
+  function removalText(key) {
+    if (key===removalDraftKey) return by("prompt").value;
+    return (api.secondary ? sessionStorage : localStorage).getItem("codefactory.draft."+key) || "";
+  }
+  window.confirmSidebarRemoval=async (preview,session,choice)=>{
+    if (removalRequest || document.querySelector("dialog[open]")) return false;
+    const text=removalText(preview.key);
+    by("chatRemovalTitle").textContent=session.title || "Untitled conversation";
+    const archive=choice==="archive";
+    by("chatRemovalHeading").textContent=archive ? "Archive this conversation?" : "Delete this conversation?";
+    removalDialog.querySelector('[value="delete"]').hidden=archive;
+    removalDialog.querySelector('[value="archive"]').hidden=!archive;
+    by("chatRemovalHelp").textContent=archive ? "Restore an archived conversation from Archived chats." :
+      "Deleting permanently removes this conversation and its draft.";
+    showRemovalDetail(preview,text,!!(text || removalAttachments.has(preview.key) || session.hasDraft || session.draftTab || session.firstDraft));
+    const accepted=await new Promise(resolve=>{
+      removalRequest={resolve};
+      removalDialog.showModal();
+    });
+    if (accepted!==choice) return false;
+    // The host issues its one-use removal ticket only once it owns the selected
+    // session. Reuse this explicit decision only for this exact navigation.
+    sidebarDecision={nonce:crypto.randomUUID(),choice,text,key:preview.key,expires:Date.now()+10000};
+    return sidebarDecision.nonce;
+  };
   removalDialog.querySelector("form").onsubmit = event => {
     event.preventDefault();
     finishRemoval(event.submitter?.value || "cancel");
@@ -2790,7 +2862,21 @@ function setupPermissionLayout(by) {
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
+    if (message.type==="location") removalDraftKey=message.draftKey;
+    if (message.type==="attached" || message.type==="deletedChatDraft") {
+      if (message.items?.length) removalAttachments.add(message.draftKey);
+      else removalAttachments.delete(message.draftKey);
+    }
     if (message.type === "chooseChatRemoval") {
+      const pending=sidebarDecision;
+      sidebarDecision=undefined;
+      const text=removalDraftKey && removalText(removalDraftKey);
+      if (pending && pending.nonce===message.removalDecision && pending.key===removalDraftKey && pending.choice===message.choice && pending.expires>=Date.now() && pending.text===text) {
+        api.postMessage({type:"resolveChatRemoval",conversationKey:message.conversationKey,ticket:message.ticket,choice:message.choice});
+        return;
+      }
+      const identity={key:removalDraftKey,turns:[{prompt:by("chat").querySelector(".user .turn-body")?.innerText.slice(0,220)}]};
+      showRemovalDetail(identity,text,!!(text || removalAttachments.has(removalDraftKey)));
       removalRequest = message;
       by("chatRemovalTitle").textContent = message.title;
       const archive = message.choice !== "delete", remove = message.choice !== "archive";
@@ -2804,6 +2890,7 @@ function setupPermissionLayout(by) {
       if (!removalDialog.open) removalDialog.showModal();
     } else if (removalDialog.open && (message.type === "clear" ||
         (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {
+      removalRequest?.resolve?.("cancel");
       removalRequest = undefined;
       removalDialog.close();
     }

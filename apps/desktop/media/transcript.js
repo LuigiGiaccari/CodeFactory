@@ -177,7 +177,7 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
     return [copy,feedback];
   }
 
-  function readTableRow(grid, initial, returnTo, {selectedColumns,setColumn,picks}, filtered, matches, highlight, matchedCells, comparison) {
+  function readTableRow(grid, initial, returnTo, {selectedColumns,setColumn,picks,pickFields}, filtered, matches, highlight, matchedCells, comparison) {
     const visible=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
     let rows=visible;
     if (!rows.length) return;
@@ -270,7 +270,16 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
     fieldCopy.feedback.classList.add("record-field-status");
     const rowActions=element("div","record-actions");
     rowActions.append(source,pin,record);
-    nav.append(previous,heading,next,close,rowActions,scope,picked,allFields,part,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
+    const adopt=action("Use picked columns",()=>{
+      headers.forEach(header=>setColumn(header.cellIndex,pickFields.columns.includes(header.cellIndex)));
+      selectedOnly.setAttribute("aria-pressed","true");
+      show(position);
+      (part.hidden ? record : part).focus();
+    });
+    const pager=element("span","record-pager"), count=element("strong");
+    count.setAttribute("role","status");
+    pager.append(previous,count,next);
+    nav.append(pager,close,rowActions,heading,scope,picked,allFields,adopt,part,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -278,6 +287,9 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       position=i;
       highlight(rows[i]);
       chosen=selectedColumns();
+      count.textContent=(scope.disabled ? "Pick " : filtered || scope.value==="matches" ? "Match " : "Row ")+(i+1)+" of "+rows.length;
+      adopt.hidden=!pickFields.columns?.length || pickFields.columns.join()===chosen.join();
+      if (!adopt.hidden) adopt.title=pickFields.columns.map(index=>headers[index].textContent).join(", ");
       part.textContent="Copy selected ("+chosen.length+")";
       part.setAttribute("aria-label","Copy selected fields ("+chosen.length+")");
       part.title=chosen.map(i=>headers[i].textContent).join(", ");
@@ -285,11 +297,11 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       part.disabled=!chosen.length;
       selectedOnly.hidden=part.hidden || part.disabled;
       if (selectedOnly.hidden) selectedOnly.setAttribute("aria-pressed","false");
-      heading.textContent=(scope.disabled ? "Pick " : filtered || scope.value==="matches" ? "Match " : "Row ")+(i+1)+" of "+rows.length;
-      if (rows[i].hidden) heading.textContent+=" · outside filter";
+      const notes=[];
+      if (rows[i].hidden) notes.push("outside filter");
       if (selectedOnly.getAttribute("aria-pressed")==="true" && !chosen.includes(0)) {
         const key=rows[i].cells[0]?.textContent.trim();
-        if (key) heading.textContent+=" · "+(headers[0].textContent || "Column 1")+" "+key.slice(0,48)+(key.length>48 ? "…" : "");
+        if (key) notes.push((headers[0].textContent || "Column 1")+" "+key.slice(0,48)+(key.length>48 ? "…" : ""));
       }
       const sourceNumber=Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1;
       sourceLabel.textContent="Go to source row "+sourceNumber;
@@ -310,7 +322,7 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       allFields.hidden=!compare;
       if (compare) {
         const label=row=>(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1)+" · "+(row.cells[0]?.textContent.trim().slice(0,20) || "");
-        heading.textContent+=" · Pinned row "+label(pinned)+" → Current row "+label(rows[i]);
+        notes.push("Pinned row "+label(pinned)+" → Current row "+label(rows[i]));
       }
       const visibleChanges=different.filter(header=>chosen.includes(header.cellIndex));
       differences.hidden=!different.length;
@@ -318,10 +330,12 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       differences.textContent="Copy differences · "+visibleChanges.length+(visibleChanges.length===1 ? " field" : " fields");
       fullDiff.hidden=different.length===visibleChanges.length;
       fullDiff.textContent="Copy all differences ("+different.length+")";
-      if (pinned?.hidden) heading.textContent+=" · pin filtered out";
+      if (pinned?.hidden) notes.push("pin filtered out");
       const all=allFields.getAttribute("aria-pressed")==="true";
       allFields.textContent=all ? "Changes only" : "Show all fields";
-      if (compare) heading.textContent+=" · "+different.length+" changed"+(fullDiff.hidden ? "" : " · "+visibleChanges.length+" shown");
+      if (compare) notes.push(different.length+" changed"+(fullDiff.hidden ? "" : " · "+visibleChanges.length+" shown"));
+      heading.hidden=!notes.length;
+      heading.textContent=notes.join(" · ");
       for (const header of !compare ? headers : all ? [...different,...headers.filter(item=>!changed(item))] : different) {
         const value=rows[i].cells[header.cellIndex]?.textContent;
         const label=header.textContent || "Column "+(header.cellIndex+1);
@@ -1148,7 +1162,7 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      const tools=tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,{selectedColumns,setColumn,picks},origin,columnStops);
+      const tools=tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,{selectedColumns,setColumn,picks,pickFields},origin,columnStops);
       tools.prepend(title);
       dialog.append(tools,wrapper);
       expand.hidden = true;
@@ -1362,7 +1376,8 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
     resetCopy.before(preview);
     const removalHistory=[];
     const picks=new Set(), pickRows=element("button","side-small");
-    let pickOrder="source", includeNumbers=false;
+    let pickOrder, includeNumbers=false;
+    const pickFields={};
     pickRows.type="button";
     function summarizePicks() {
       const hidden=[...picks].filter(row=>row.hidden).length;
@@ -1392,7 +1407,7 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
     }
     pickRows.onclick=()=>{
       const dialog=element("dialog","table-record picked-records");
-      let chosen=selectedColumns();
+      let chosen=pickFields.columns || selectedColumns();
       const table=element("table"), body=table.createTBody(), head=table.createTHead().insertRow();
       const rows=Array.from(grid.tBodies[0].rows), total=element("strong");
       const {feedback,write}=clipboardFeedback();
@@ -1406,17 +1421,18 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
       order.setAttribute("aria-label","Picked row order");
       order.add(new Option("Source order","source"));
       order.add(new Option("Pick order","pick"));
+      order.add(new Option("Current table order","table"));
       number.type="checkbox";
-      order.value=pickOrder;
+      order.value=pickOrder || (grid.querySelector('th[aria-sort]:not([aria-sort="none"])') ? "table" : "source");
       number.checked=includeNumbers;
       label.append(number," Include source row numbers");
       const sourceOrder=[...rows].sort((a,b)=>sourceNumber(a)-sourceNumber(b));
-      const ordered=()=>order.value==="pick" ? [...picks] : sourceOrder.filter(row=>picks.has(row));
+      const ordered=()=>order.value==="pick" ? [...picks] : (order.value==="table" ? rows : sourceOrder).filter(row=>picks.has(row));
       const copy=read=>{
         const chosenRows=ordered();
         const count=chosenRows.length, hidden=chosenRows.filter(row=>row.hidden).length;
         const format=read===markdown ? "Markdown" : "Spreadsheet";
-        void write(read(chosenRows,chosen,number.checked),format+" copied · "+count+(count===1 ? " row" : " rows")+" · "+hidden+" outside filter"+
+        void write(read(chosenRows,chosen,number.checked),format+" copied · "+count+(count===1 ? " row" : " rows")+" · "+hidden+" outside filter · "+order.selectedOptions[0].textContent+
           (number.checked ? " · with source numbers" : ""));
       };
       const sheet=action("Copy for spreadsheet",()=>copy(spreadsheet)), source=action("Copy as Markdown",()=>copy(markdown));
@@ -1472,14 +1488,37 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
         for (const input of columnInputs) input.checked=true;
         sync();
       });
-      columnsPanel.append(caption,reset);
+      let previousFields;
+      const undoFields=action("Undo column choice",()=>{
+        columnInputs.forEach((input,i)=>input.checked=previousFields.includes(i));
+        previousFields=undefined;
+        undoFields.hidden=true;
+        sync();
+        reset.focus();
+      });
+      undoFields.hidden=true;
+      columnsPanel.append(caption,reset,undoFields);
       const columnInputs=Array.from(columns,(column,i)=>{
         const label=element("label"), input=element("input");
         input.type="checkbox";
         input.checked=chosen.includes(i);
         input.onchange=()=>sync();
         label.append(input,column.textContent || "Column "+(i+1));
-        columnsPanel.append(label);
+        const only=action("Only this column",()=>{
+          previousFields=chosen;
+          undoFields.hidden=false;
+          columnInputs.forEach((field,j)=>field.checked=i===j);
+          sync();
+        });
+        only.setAttribute("aria-label","Only this column · "+label.textContent);
+        only.setAttribute("aria-keyshortcuts","Alt+Enter");
+        only.title="Only this column · Alt+Enter on the checkbox";
+        input.onkeydown=event=>{
+          if (event.altKey && event.key==="Enter") {event.preventDefault();only.click();}
+        };
+        const pair=element("span","picked-column");
+        pair.append(label,only);
+        columnsPanel.append(pair);
         return input;
       });
       actions.append(total,preview,bulk,order,label,keep,reveal,undo,sheet,source,close,feedback);
@@ -1508,6 +1547,7 @@ function createDesktopTranscript(chat, openRestart, replyDetail = () => document
         const hidden=rows.filter(row=>row.hidden && picks.has(row)).length;
         total.textContent=picks.size+" picked"+(hidden ? " · includes "+hidden+" outside filter" : "");
         chosen=columnInputs.flatMap((input,i)=>input.checked ? [i] : []);
+        if (chosen.length) pickFields.columns=chosen;
         caption.textContent="Export columns · "+chosen.length+" of "+columnInputs.length;
         for (const row of table.rows)
           columnInputs.forEach((input,i)=>row.cells[i+1].hidden=!input.checked);

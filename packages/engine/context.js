@@ -55,7 +55,11 @@ export function draftTokenBreakdown(messages, {draft, changeNotice, sections, at
   }
   let bytes = 0;
   const rows = [];
-  for (const [label, size] of groups) {
+  // Account for file sections first. Their combined estimate must not vary by
+  // a token as the history before them grows or changes. The rounded request
+  // total and the original order within each group remain unchanged.
+  const ordered=[...groups].sort(([a],[b])=>Number(attachmentIndexes.has(b))-Number(attachmentIndexes.has(a)));
+  for (const [label, size] of ordered) {
     const before = Math.ceil(bytes / 4);
     bytes += size;
     const tokens = Math.ceil(bytes / 4) - before;
