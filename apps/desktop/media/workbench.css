@@ -4198,3 +4198,12 @@ body:has(.queue-editor:focus) #send:not([data-resolve-limit=true]) #sendLabel::a
 #jobDelta button + button, #jobReuse + button { margin-inline-start:5px }
 #mcpArgs .mcp-pair:not([hidden]) { display:inline-flex; gap:4px }
 #notePair mark { background:color-mix(in srgb, currentColor 12%, transparent); color:inherit; text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:2px }
+/* On narrow screens reserve the first row for the source and exact range. */
+@container (max-width:62rem) {
+  #attachment .attachment-open:has(.file-scale) {
+    display:grid; grid-template-columns:max-content minmax(0,1fr) max-content; row-gap:1px;
+  }
+  #attachment .attachment-open:has(.file-scale) .attachment-tokens {
+    grid-column:1 / -1; margin:0; text-align:start; overflow:hidden; text-overflow:ellipsis;
+  }
+}
