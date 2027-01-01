@@ -655,3 +655,28 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #reportDelta,#reportEndpoints,#reportSelectionTools {margin:.3em 0;flex-wrap:wrap}
 #reportTranscriptPreview .tools:has(#reportFind) {flex-wrap:wrap}
 #jobCommandPreview .job-highlight {background:Mark;color:MarkText;border-radius:2px}
+
+.job-evidence {overflow-wrap:anywhere;line-height:1.55}
+.job-evidence details,.job-evidence > div:not(:empty), #jobEvidence:not([hidden]) {margin-block:8px}
+.job-evidence summary,#jobCurrentFiles button {cursor:pointer}
+.job-evidence .tools {display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+.job-evidence input {max-width:100%}
+.job-evidence .tools label {flex:1 1 11em;min-width:0}
+.job-evidence #jobDelta > div:first-child {font-weight:600}
+#jobComparison #jobDetails,#jobPassingOutput {max-height:23vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#jobEvidence {white-space:pre-wrap;overflow-wrap:anywhere}
+
+#jobLongText,#jobOriginal code,#jobRemainder pre,#jobLongHeading {font-family:var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
+#jobLongEdit,#jobOriginal {margin-block:.45em}
+#jobLongHeading {max-height:4em;overflow:auto}
+#jobLongText {width:100%;max-height:22vh;resize:vertical;box-sizing:border-box}
+#jobOriginal code {display:block;max-height:8em;overflow:auto}
+#jobRepeated label {display:block;overflow-wrap:anywhere}
+#jobRepair:empty {display:none}
+#treeOverlapResult { grid-column:1/-1; overflow-wrap:anywhere; min-width:0 }
+#treeOverlapResult article { border-top:1px solid var(--vscode-panel-border, #7776); margin-top:8px; padding:6px 0 }
+#treeOverlapResult summary { padding:5px 0; cursor:pointer }
+#treeOverlapResult pre { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 }
+.tree-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px }
+.tree-pair > div { min-width:0; background:#8881; padding:6px }
+#treeOverlapResult button { margin:4px }

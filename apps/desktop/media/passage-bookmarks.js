@@ -101,13 +101,14 @@ function distinguishingPrompt(item,duplicates) {
   return n<0 ? "" : words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80);
 }
 
-function passageSections(items,order,questions) {
+function passageSections(items,order,questions,repeated) {
   const ordered=order==="turn" ? [...items].sort((a,b)=>a.index-b.index || a.start-b.start) : items;
   const included=new Set();
   return ordered.map(item=>{
     const source=item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
-    const question=questions && item.prompt && !included.has(source) ? "Question · "+item.prompt+"\n" : "";
-    included.add(source);
+    const needed=questions || repeated?.get(item.excerpt || item.text)?.length>1;
+    const question=needed && item.prompt && !included.has(source) ? "Question · "+item.prompt+"\n" : "";
+    if (question) included.add(source);
     return {heading:source+(item.label ? " · "+item.label : ""),question,excerpt:item.excerpt||item.text};
   });
 }
@@ -129,6 +130,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const display=by("bookmarkDisplay"), heading=by("bookmarksTitle");
   display.onclick=()=>display.setAttribute("aria-expanded",String(display.getAttribute("aria-expanded")!=="true"));
   const sort=by("passageOrder"), include=by("passageQuestions"), only=by("passagesOnly");
+  const headings=by("passageHeadings"), repeated=by("passageDisambiguate");
   const clear=by("passagesClear"), reset=by("passagesReset"), returns=new Map();
   let key, editing, outside, scroll, selected=[], picked=false;
   const visible=item=>Array.from(list.children).some(li=>samePassage(li.passage,item));
@@ -165,6 +167,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     only.hidden=!selected.length && !picked;
     only.textContent=picked ? "Back to filter" : "Show selected";
     clear.hidden=!hidden.length;
+    const details=hidden.map(p=>source(p)+" · "+(p.label || p.text).slice(0,40)).join(" / ");
+    clear.title="Clear hidden selections · "+details;
+    clear.setAttribute("aria-label",clear.title);
+    clear.onfocus=()=>{by("passagesSelected").textContent=details;};
+    clear.onblur=()=>{by("passagesSelected").textContent=hidden.length ? hidden.length+" hidden by filter" : "";};
     reset.hidden=!search.value && !picked;
     undoHidden.hidden=!priorSelections;
   }
@@ -199,21 +206,23 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const tracked=activePassage ? items.findIndex(item=>samePassage(item,activePassage)) : -1;
     const current=tracked>=0 ? tracked : Math.max(0,Math.min(editPassage.selectedIndex,items.length-1));
     const duplicates=Map.groupBy(items,p=>p.excerpt || p.text);
+    repeated.parentElement.hidden=include.checked || !items.some(p=>duplicates.get(p.excerpt || p.text).length>1 && p.prompt);
     const hints=items.map(p=>{
-      const question=!include.checked && duplicates.get(p.excerpt || p.text).length>1 && p.prompt;
-      return (!visible(p) ? " · Outside filter" : "")+(question ? " · "+question.slice(0,90) : "");
+      const question=!include.checked && !repeated.checked && duplicates.get(p.excerpt || p.text).length>1 && p.prompt;
+      return question ? " · "+question.slice(0,90) : "";
     });
-    editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42)+hints[i])));
+    editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42)+(!visible(item) ? " · Outside filter" : "")+hints[i])));
     editPassage.selectedIndex=current;
     const text=review.querySelector("pre");
     // Each clickable passage keeps its formatting and exact textContent.
     // Copy and Insert read this same sample, including each newline.
-    const blocks=passageSections(items,sort.value,include.checked).map(({heading,question,excerpt},index)=>{
+    const blocks=passageSections(items,sort.value,include.checked,repeated.checked ? duplicates : null).map(({heading,question,excerpt},index)=>{
       const block=document.createElement("span"), source=document.createElement("strong");
       block.className="passage-block";
       source.textContent=heading;
       if (hints[index]) source.dataset.hint=" · Preview only"+hints[index];
-      block.append(source,"\n");
+      if (!visible(items[index])) block.dataset.outside="";
+      if (headings.checked) block.append(source,"\n");
       if (question) {
         const original=document.createElement("span");
         original.className="passage-question";
@@ -275,8 +284,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const before=by("passageBefore"), after=by("passageAfter");
     before.hidden=!at;
     after.hidden=at===prompt.value.length;
-    before.textContent=prompt.value.slice(Math.max(0,at-64),at)+"\n\n";
-    after.textContent="\n\n"+prompt.value.slice(at,at+64);
+    before.textContent=prompt.value.slice(Math.max(0,at-34),at);
+    after.textContent=prompt.value.slice(at,at+34);
     by("passageAtEnd").hidden=!at || after.hidden;
     by("insertPassages").textContent="Insert at "+position.value;
     if (!prompt.value) destination.textContent="Start of empty draft";
@@ -305,7 +314,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     showSelected.focus();
   };
   reset.onclick=()=>{picked=false;outside=undefined;search.value="";returns.delete(key);render();search.focus();};
-  position.onchange=sort.onchange=include.onchange=previewText;
+  position.onchange=sort.onchange=include.onchange=headings.onchange=repeated.onchange=previewText;
   showSelected.onclick=()=>{
     scroll=list.scrollTop;
     heading.textContent="Preview insertion";
@@ -313,7 +322,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     review.hidden=false;
     if (!reviewOptions) {
       sort.value=order.value;
-      include.checked=false;
+      include.checked=repeated.checked=false;
+      headings.checked=true;
       reviewOptions=true;
     }
     const available=active();

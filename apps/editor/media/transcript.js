@@ -3,7 +3,7 @@
 const conversationLinkPatterns = [
     /\\(?<escaped>[!-/:-@[-`{-~])/.source,
     /(?<!`)(?<ticks>`+)(?!`)(?<literal>.+?)(?<!`)\k<ticks>(?!`)/.source,
-    /(?<image>!?)\[(?<label>[^\[\]\n]+)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
+    /(?<image>!?)\[(?<label>[^\[\]\n]*)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
     /(?<angle><[^<>\n]+>)/.source,
     /(?<![\p{L}\d_@./])(?<bare>(?:codefactory:\/\/chat\/|https?:\/\/(?:\[[0-9a-f:.]+\])?|www\.(?=[\w-]+\.))[^\s<>"'`[\]]*)/u.source,
 ];
@@ -160,7 +160,7 @@ function conversationCitationLocation(target) {
 
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, decorateCell, headingOffset = 0, interactiveLinks = true,
+function markdownReply(body, { fileReference, imageReference, codeBlock = editorCodeBlock, tableControls, decorateCell, headingOffset = 0, interactiveLinks = true,
     element = name => document.createElement(name), webLink = conversationWebLink, citation = (label,target)=>conversationCitation(label,target) } = {}) {
   const tokens = new RegExp([
     ...conversationLinkPatterns,
@@ -184,7 +184,8 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
       } else if (label !== undefined) {
         const target = conversationLinkTarget(match.groups);
         const anchor = links && !image && webLink(target);
-        if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
+        if (image && imageReference) parent.append(imageReference(label,target) || raw);
+        else if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
         else if (links && !image) {
           parent.append(citation(label, target) || fileReference?.(label, target, false) || raw);
         } else if (!interactiveLinks && !image) inline(parent, label, depth + 1, false);

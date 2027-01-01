@@ -24,7 +24,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       Math.abs(node.lastElementChild.getBoundingClientRect().right-composer.right)<1;
   }),"The three actions span the editable draft");
   const countBefore=requests.length;
-  for (const title of ["Explain project","Review changes","Find tests"]) {
+  for (const title of ["Explain project","Review changes","Draft a test request"]) {
     const button=starters.getByRole("button",{name:title,exact:true});
     const message=await button.getAttribute("data-starter");
     await button.click();

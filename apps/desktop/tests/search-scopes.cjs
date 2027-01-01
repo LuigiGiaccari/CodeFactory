@@ -87,20 +87,22 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await groups.nth(1).waitFor();
   assert.deepEqual(await groups.locator("summary").evaluateAll(rows=>rows.map(row=>row.title)),[primaryName+" · "+file,secondaryName+" · "+file]);
   await page.locator("#fileTextInput").press("Enter");
+  const columns=" · cols "+(offset+1)+"–"+(offset+word.length);
+  const selectionChip=name=>page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2"+columns+" · "+word,exact:true});
   const attach=async name=>{
     await page.waitForFunction(({name,word})=>{
       const field=document.querySelector("#sideFilePreview");
       return field.value.startsWith("// "+name) && field.value.slice(field.selectionStart,field.selectionEnd)===word;
     },{name,word});
     await page.locator("#sideAddSelection").click();
-    await page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true}).waitFor();
+    await selectionChip(name).waitFor();
   };
   await attach(primaryName);
   await page.locator("#sideFileTitle").click();
   await page.locator("#nextMatch").click();
   await attach(secondaryName);
   for (const name of [primaryName,secondaryName]) {
-    const chip=page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true});
+    const chip=selectionChip(name);
     await chip.click();
     assert.equal(await page.locator("#attachmentText").innerText(),word);
     await page.locator("#attachmentFindToggle").click();
@@ -207,7 +209,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await nav.getByText("Result 61 of 73",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Next search match"}).click();
   await nav.getByText("Result 62 of 73",{exact:true}).waitFor();
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#projectChats button[data-chat]")[61]===document.activeElement);
   assert.equal(await hits.count(),73);
   await page.keyboard.press("Control+Shift+f");
@@ -266,12 +268,12 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.ok(await nav.getByRole("button",{name:"Next search match"}).isDisabled());
   await nav.getByRole("button",{name:"Previous search match"}).click();
   assert.equal(await current(),"gauge");
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.locator("#projectChats button[data-chat]:focus").waitFor();
   await page.locator("#projectChats button[data-chat]:focus").press("Enter");
   await nav.getByText("Match 2 of 3 · Message 1 of 1",{exact:true}).waitFor();
   assert.equal(await current(),"gauge");
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.locator("#projectChats button[data-chat]:focus").waitFor();
   if (await page.locator("#projectSearchFilters").isHidden()) await page.locator("#projectFilterToggle").click();
   assert.equal(await scope.locator("option:checked").innerText(),worktreeLabel);

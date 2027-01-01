@@ -238,9 +238,29 @@
   let quoteSelection;
   const latestReply=()=>Array.from(by("chat").querySelectorAll(".reply-actions .transcript-copy")).at(-1);
   const wantsUnpin=()=>/\bunpin\b/i.test(input.value);
+  function requestedAction() {
+    const query=shortcutQuery(input.value);
+    const panel=/^(?:open|view|show|go to) (?:the )?(settings|bookmarks|drafts|project|projects)$/.exec(query);
+    if (panel) return {settings:"settingsToggle",bookmarks:"showBookmarks",drafts:"draftsToggle",project:"workspaceJump",projects:"workspaceJump"}[panel[1]];
+    if (/^(?:go )?back$/.test(query)) return "previousActiveChat";
+    if (/^(show|hide|toggle) (?:the )?sidebar$/.test(query)) return "toggleSidebar";
+    const current=/^(rename|pin|unpin|save|export|delete|report) (?:this |current )?(?:conversation|chat)$/.exec(query);
+    if (current) return {rename:"renameChat",pin:"pinCurrent",unpin:"pinCurrent",save:"exportChat",export:"exportChat",delete:"deleteChat",report:"troubleshoot"}[current[1]];
+    if (query==="ctrl+f") return localContext==="Expanded prompt editor" ? "findDraft" :
+      localContext==="Browser page" && !by("sidePageFindOpen").disabled ? "sidePageFindOpen" : "findInConversation";
+  }
+  function sidebarSatisfied() {
+    const request=/^(show|hide) (?:the )?sidebar$/.exec(shortcutQuery(input.value));
+    return request && (request[1]==="show")===(by("sideToggle").getAttribute("aria-expanded")==="true");
+  }
+  // Reply excerpts and current chat names are previews, never search terms.
+  const searchLabel=action=>["copyLatest","searchProject","startAsk"].includes(action.id) ? action.label : actionName(action);
   function actionName({id,label,target,theme}) {
     if (id==="pinCurrent" && wantsUnpin() && !currentChat().pinned) return "Already unpinned · Browse pinned chats";
-    if (id==="toggleSidebar") return by("sideToggle").getAttribute("aria-label");
+    if (id==="toggleSidebar") return sidebarSatisfied() ?
+      (target.getAttribute("aria-expanded")==="true" ? "Sidebar already visible · Focus sidebar" : "Sidebar already hidden · Focus conversation") :
+      target.getAttribute("aria-label");
+    if (id==="pinCurrent" && currentChat().pinned && /^pin (?:this |current )?(?:chat|conversation)$/i.test(input.value.trim())) return "Already pinned · Browse pinned chats";
     if (theme) return label+(document.documentElement.dataset.themePreference===theme ? " · Active" : "");
     if (id==="startAsk") return label+" · "+(by("sessions").selectedOptions[0]?.textContent || "New chat");
     if (id==="copyLatest") {
@@ -410,7 +430,11 @@
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
-    if (action.id==="toggleSidebar") { by("sideToggle").click();return; }
+    if (action.id==="toggleSidebar") {
+      if (sidebarSatisfied()) by(action.target.getAttribute("aria-expanded")==="true" ? "workspaceJump" : "prompt").focus();
+      else action.target.click();
+      return;
+    }
     if (action.theme) { by("theme").querySelector('[value="'+action.theme+'"]').click();return; }
     if (action.id==="copyLatest") { latestReply()?.click();return; }
     if (action.id==="quoteMatch") {
@@ -425,7 +449,7 @@
     }
     if (action.id==="pinCurrent") {
       const current=currentChat();
-      if (wantsUnpin() && !current.pinned) document.dispatchEvent(new CustomEvent("palette-library",{detail:"pinned"}));
+      if (wantsUnpin() && !current.pinned || current.pinned && /^pin (?:this |current )?(?:chat|conversation)$/i.test(input.value.trim())) document.dispatchEvent(new CustomEvent("palette-library",{detail:"pinned"}));
       else current.toggle?.();
       return;
     }
@@ -495,7 +519,9 @@
     }
 
     const descriptions = [];
+    const title=by("sessions").selectedOptions[0]?.textContent || "New chat";
     const scopeHint={
+      ...(["pinCurrent","renameChat","deleteChat","troubleshoot","exportChat"].includes(requestedAction()) && {[requestedAction()]:"This chat · "+title}),
       startAsk:"Ask mode for this chat · Read only until you switch modes",
       startAct:"Act in this chat · "+by("actPermissions").textContent.trim(),
       sideLabel:"Read only for one question · Keeps your current mode",
@@ -577,8 +603,18 @@
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
     const direct = [], related = [];
+    const request=requestedAction();
+    if (request==="sidePageFindOpen") direct.push({target:by("sidePageFindOpen"),label:"Find on page",shortcut:"Ctrl+F",section:"Files and tools"});
     for (const action of actions) {
-      const label = actionName(action).toLowerCase();
+      // Only index static command names. Preview text may contain unrelated instructions.
+      const label = searchLabel(action).toLowerCase();
+      if (request) {
+        if (actionId(action)!==request) continue;
+        const reason=unavailable(action);
+        if (reason) blocked.set(reason,[action]);
+        else direct.push(action);
+        continue;
+      }
       if (scopeChoice || chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) {
         if (scopeChoice && !["startAsk","sideLabel","actPermissions"].includes(actionId(action))) continue;
         const reason=unavailable(action);
@@ -607,7 +643,7 @@
           action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) direct.push(action);
       else related.push(action);
     }
-    if (phrase) {
+    if (phrase && (!request || phrase==="ctrl+f")) {
       const shortcutTerms=terms.filter(term=>!["shortcut","shortcuts","hotkey"].includes(term));
       for (const [i,[name,keys,where]] of shortcutRows().entries()) {
         if (!matchesBinding(shortcutTerms.length ? shortcutTerms : terms,name,keys,where)) continue;
@@ -618,6 +654,7 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (request && actionId(action)===request) return -3;
       if (chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) return label===phrase ? -2 : -1;
       if (action.id==="toggleSidebar" && /^(sidebar|navigation panel)$/.test(phrase)) return -1;
       if (action.id==="copyLatest" && phrase==="copy reply") return -1;
@@ -710,7 +747,7 @@
           a[0]===b[1] && a[1]===b[0] && a.slice(2)===b.slice(2);
       };
       const suggest=action=>{
-        const words=actionName(action).toLowerCase().split(/\W+/);
+        const words=searchLabel(action).toLowerCase().split(/\W+/);
         const missing=terms.filter(term=>!words.includes(term));
         return missing.length===1 && missing[0].length>=4 && words.some(word=>close(missing[0],word) ||
           word.endsWith("s") && close(missing[0],word.slice(0,-1)));
@@ -719,7 +756,7 @@
         const button=document.createElement("button");
         button.type="button";
         button.textContent=actionName(action);
-        button.onclick=()=>{input.value=actionName(action);render();input.focus();};
+        button.onclick=()=>{input.value=searchLabel(action);render();input.focus();};
         by("commandStatus").append(" ",button);
       }
     }

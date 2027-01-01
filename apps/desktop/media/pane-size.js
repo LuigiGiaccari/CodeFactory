@@ -162,8 +162,20 @@ function createFileTreeSplit(tree, divider, reader) {
   const home = reader.parentElement, next = reader.nextSibling;
   const key = "codefactory.fileTreeHeight";
   let height = Number(localStorage.getItem(key)) || 0;
-  let start;
+  let start, scrolledAway=false;
+  const show=document.getElementById("sideActiveFile");
+  function offscreen() {
+    const row=tree.querySelector('[aria-current="true"]');
+    if (!row || !tree.clientHeight) return false;
+    const item=row.getBoundingClientRect(), box=tree.getBoundingClientRect();
+    return item.bottom>box.bottom+1 || item.top<box.top-1;
+  }
+  show.onclick=()=>reveal();
+  tree.addEventListener("scroll",()=>{scrolledAway=offscreen();show.hidden=!scrolledAway;});
+  new ResizeObserver(()=>{ if (!scrolledAway) reveal(); else show.hidden=!offscreen(); }).observe(tree);
   function reveal() {
+    show.hidden=true;
+    scrolledAway=false;
     const row = tree.querySelector('[aria-current="true"]');
     if (!row || !tree.clientHeight) return;
     const item = row.getBoundingClientRect(), box = tree.getBoundingClientRect();
@@ -180,7 +192,7 @@ function createFileTreeSplit(tree, divider, reader) {
     divider.setAttribute("aria-valuemax",max);
     divider.setAttribute("aria-valuenow",pixels);
     divider.setAttribute("aria-valuetext",pixels+" pixels");
-    reveal();
+    if (!scrolledAway) reveal();
   }
   function save() {
     height = Number(divider.getAttribute("aria-valuenow"));
