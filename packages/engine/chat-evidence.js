@@ -14,7 +14,7 @@ export const readConversationTool = {type:"function",function:{
   parameters:{type:"object",properties:{conversation:recipient,before:{type:"integer",minimum:0}},required:["conversation"],additionalProperties:false},
 }};
 export const sendConversationTool = {type:"function",function:{
-  name:"send_conversation_prompt",description:"When the user asks to send a prompt to another Desktop chat, queue the exact requested message there. Its own model and permissions apply.",
+  name:"send_conversation_prompt",description:"When the user asks to send a prompt to another Desktop chat, queue the exact requested message there. For a named model, use consult_model.",
   parameters:{type:"object",properties:{conversation:recipient,prompt:{type:"string",minLength:1,maxLength:16000}},required:["conversation","prompt"],additionalProperties:false},
 }};
 
