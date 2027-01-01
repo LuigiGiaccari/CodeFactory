@@ -1321,7 +1321,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
           files.append(part);
         }
         if (matching.length) {
-          files.prepend(matching.length+" of "+row.files.length+" matched · ");
+          if(row.files.length>1) files.prepend(matching.length+" of "+row.files.length+" matched · ");
           button.append(files);
           if (matching.length<row.files.length) {
             attachments=document.createElement("details");
