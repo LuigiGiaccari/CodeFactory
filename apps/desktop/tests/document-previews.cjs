@@ -24,10 +24,19 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
       fs.writeFile(path.join(docs,"sample.png"),picture),
       fs.writeFile(external,"<h1>External report</h1>"),
     ]);
+    const readings = [17,19,18,16,20,19];
+    const measurements = JSON.stringify({readings},null,2);
+    const reply = [
+      "**All six stations passed.** Recorded temperatures ranged from 16 to 20 °C.",
+      "## Station readings",
+      "| Station | Temperature | Notes |\n| --- | ---: | --- |\n" +
+        readings.map((value,i)=>"| "+(i+1)+" | "+value+" °C | "+(i===0 ? "[Field notes](docs/notes.MD)" : "Checked")+" |").join("\n"),
+      "## Measurement data", "```json\n"+measurements+"\n```",
+      "[Survey notes](docs/notes.MD) · ![Site photo](docs/sample.png) · [HTML report](docs/report.htm) · [Source line](docs/notes.MD#L5) · [Archived report]("+pathToFileURL(external).href+")",
+    ].join("\n\n");
     const id = await withSession(home,workspace,null,async (session,_dir,save) => {
       session.title = "Field notes";
-      session.messages = [{role:"user",content:"Review these files."},{role:"assistant",content:
-        "[Notes](docs/notes.MD) ![Picture](docs/sample.png) [Report](docs/report.htm) [Line](docs/notes.MD#L5) [Outside]("+pathToFileURL(external).href+")"}];
+      session.messages = [{role:"user",content:"Give me the survey result and link the station readings and field report."},{role:"assistant",content:reply}];
       await save();
       return session.sessionId;
     });
@@ -40,21 +49,40 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     const page = await app.firstWindow();
     const open = name => page.locator("#chat").getByRole("button",{name,exact:true}).click();
     const preview = page.locator("#projectToolDrawer #sideDocumentDisplay");
-    await open("Notes");
+    const details = page.locator("#replyDetailPane");
+    const tableLink = page.locator("#chat").getByRole("button",{name:"Station readings · 6 rows",exact:true});
+    await tableLink.press("Enter");
+    await details.getByRole("cell",{name:"17 °C"}).waitFor();
+    assert.equal(await details.locator("tbody tr").count(),6);
+    assert.ok(await page.locator("#chat table").isHidden());
+    if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
+      await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"compact-conversation.png")});
+    await details.getByRole("button",{name:"Field notes"}).click();
     await preview.getByRole("heading",{name:"Field notes"}).waitFor();
     await page.waitForFunction(()=>document.querySelector("#sideDocumentDisplay article img")?.naturalWidth === 1);
     assert.equal(await preview.locator("strong").textContent(),"Survey complete.");
     await page.locator("#sideDocumentSource").click();
     assert.equal(await page.locator("#sideFilePreview").inputValue(),markdown);
     assert.ok(await page.locator("#sideFilePreview").isVisible());
-    await open("Report");
+    await open("Measurement data");
+    assert.equal(await details.locator("pre").textContent(),measurements+"\n");
+    await page.locator("#showDetailInChat").click();
+    await page.locator("#chat .code-block").getByRole("button",{name:"Copy code"}).waitFor();
+    await open("Show less");
+    assert.ok(await page.locator("#chat .code-block").isHidden());
+    await page.locator("#chat").press("Control+f");
+    await page.locator("#transcriptQuery").fill("17 °C");
+    await page.locator("#transcriptMatchCount").getByText("1 of 1",{exact:true}).waitFor();
+    await page.locator("#chat").getByRole("cell",{name:"17 °C"}).waitFor();
+    await page.locator("#transcriptFindClose").click();
+    await open("HTML report");
     const report = preview.frameLocator("iframe");
     const heading = report.getByRole("heading",{name:"Survey report"});
     await heading.waitFor();
     assert.equal(await heading.evaluate(h=>getComputedStyle(h).color),"rgb(17, 83, 91)");
     assert.equal(await report.getByAltText("Sample").evaluate(async img=>{await img.decode();return img.naturalWidth;}),1);
     assert.equal(await preview.locator("iframe").getAttribute("sandbox"),"");
-    await open("Picture");
+    await open("Site photo");
     await page.waitForFunction(()=>document.querySelector("#sideDocumentDisplay > img")?.naturalWidth === 1);
     assert.ok(await page.locator("#sideDocumentSource").isHidden());
     assert.ok(await page.locator("#sideFilePreview").isHidden());
@@ -63,7 +91,7 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     if (!await tree.locator('[data-path="docs/report.htm"]').isVisible()) await folder.click();
     await tree.locator('[data-path="docs/report.htm"]').click();
     await report.getByRole("heading",{name:"Survey report"}).waitFor();
-    await open("Line");
+    await open("Source line");
     await page.waitForFunction(()=>{
       const field = document.querySelector("#sideFilePreview");
       return field.getClientRects().length && field.value.slice(field.selectionStart,field.selectionEnd) === "**Survey complete.**";
@@ -75,11 +103,32 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
         return options.detail === external ? {response:0} : original.call(dialog,window,options);
       };
     },external);
-    await open("Outside");
+    await open("Archived report");
     await page.frameLocator("#linkedFileDisplay iframe").getByRole("heading",{name:"External report"}).waitFor();
     await page.locator("#linkedFileSource").click();
     assert.equal(await page.locator("#linkedFileText").innerText(),"<h1>External report</h1>");
-    console.log("The right pane displays Markdown, images, styled HTML and confirmed external documents, and preserves source-line navigation.");
+
+    const send = messages => app.evaluate(({BrowserWindow},messages)=>{
+      const {webContents} = BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
+      for (const message of messages) webContents.send("codefactory:response",message);
+    },messages);
+    const narrative = ["The survey is complete.","## Observations",
+      readings.map((value,i)=>"- "+("Station "+(i+1)+" recorded "+value+" °C. ").repeat(20)).join("\r\n"),
+      "## Next survey","The next survey is scheduled for Friday."].join("\r\n\r\n");
+    await send([{type:"clear"},{type:"running"},{type:"delta",text:narrative.slice(0,2000)},{type:"delta",text:narrative.slice(2000)}]);
+    assert.equal(await page.locator("#chat .reply-detail-link").count(),0);
+    await send([{type:"finished",outcome:"complete"}]);
+    await open("Read full reply");
+    await details.getByText("The next survey is scheduled for Friday.").waitFor();
+    assert.equal(await details.locator("li").count(),6);
+    await page.locator("#chat").getByRole("heading",{name:"Next survey"}).waitFor();
+    assert.equal(await page.locator("#chat .turn-body p:visible").count(),2);
+    await page.locator("#closeProjectTool").click();
+    assert.ok(await page.locator("#chat .reply-detail-link").evaluate(link=>link===document.activeElement));
+    await app.evaluate(({clipboard})=>{clipboard.writeText=text=>{globalThis.surveyClipboard=text;};});
+    await page.locator("#chat").getByRole("button",{name:"Copy reply as Markdown"}).click();
+    assert.equal(await app.evaluate(()=>globalThis.surveyClipboard),narrative);
+    console.log("Verified compact live and reopened replies, full Markdown copy, searchable measurements and right-pane document previews.");
   } finally {
     if (app) await app.close();
     await fs.rm(home,{recursive:true,force:true,maxRetries:4});

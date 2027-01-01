@@ -81,6 +81,8 @@ function createDesktopTranscript(chat, openRestart) {
 
   let workspace = {};
   const pendingReferences = new Set();
+  const detailBody = document.getElementById("replyDetailBody");
+  const containsReference = ref => chat.contains(ref) || detailBody?.contains(ref);
   function queueReference(ref) {
     if (!pendingReferences.size) queueMicrotask(resolveReferences);
     pendingReferences.add(ref);
@@ -89,7 +91,7 @@ function createDesktopTranscript(chat, openRestart) {
     const scope = workspace;
     const byPath = new Map();
     for (const ref of pendingReferences) {
-      if (!chat.contains(ref)) continue;
+      if (!containsReference(ref)) continue;
       const path = ref.dataset.replyPath;
       if (!byPath.has(path)) byPath.set(path, []);
       byPath.get(path).push(ref);
@@ -106,7 +108,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (workspace !== scope) return;
       for (const [raw, path] of found) {
         for (const ref of byPath.get(raw)) {
-          if (!chat.contains(ref)) continue;
+          if (!containsReference(ref)) continue;
           const line = ref.dataset.line ? Number(ref.dataset.line) : undefined;
           const control = element("button","reply-file",ref.textContent);
           control.type = "button";
@@ -904,9 +906,11 @@ function createDesktopTranscript(chat, openRestart) {
     return toolbar;
   }
 
+  const tableSources = new WeakMap();
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
     const wrapper = grid.parentElement;
+    tableSources.set(wrapper, markdown);
     const columns = grid.rows[0].cells;
     for (const index of tableGroupStarts(Array.from(columns,cell=>cell.textContent)))
       columns[index].dataset.columnGroup="";
@@ -2034,6 +2038,68 @@ function createDesktopTranscript(chat, openRestart) {
     else author.append(actions);
   }
 
+  function compactReply(body, source) {
+    const blocks = Array.from(body.children);
+    // Keep an answer whose primary content is a table or code sample inline.
+    const first = blocks.find(block => !block.matches("h1,h2,h3,h4,h5,h6"));
+    if (!first?.matches("p")) return;
+    const renderMarkdown = (reader, text) => markdownReply(reader, {
+      fileReference, imageReference:(label,target)=>fileReference(label || target,target,false), headingOffset:2,
+    }).append(text,true);
+
+    function linkDetail(nodes, title, render) {
+      const link = element("button","reply-file reply-detail-link");
+      link.type = "button";
+      const label = element("span");
+      link.append(sidebarGlyph("icon-files-right"),label);
+      nodes[0].before(link);
+      function fold(collapsed) {
+        for (const node of nodes) node.toggleAttribute("data-folded-detail",collapsed);
+        label.textContent = collapsed ? title : "Show less";
+        link.title = collapsed ? "Open " + title + " in the right pane" : "Collapse " + title;
+        if (collapsed) link.setAttribute("aria-controls","replyDetailPane");
+        else link.removeAttribute("aria-controls");
+      }
+      link.onclick = () => {
+        if (!nodes[0].hasAttribute("data-folded-detail")) fold(true);
+        else link.dispatchEvent(new CustomEvent("open-reply-detail",{bubbles:true,detail:{title,render}}));
+      };
+      for (const node of [link,...nodes]) node.addEventListener("reveal-reply-detail",()=>fold(false));
+      fold(true);
+    }
+
+    for (const block of blocks) {
+      const heading = block.previousElementSibling;
+      const named = heading?.matches("h1,h2,h3,h4,h5,h6") && !heading.querySelector("a,button,[data-reply-path]");
+      const nodes = named ? [heading,block] : [block];
+      if (tableSources.has(block)) {
+        const rows = block.querySelector("tbody").rows.length;
+        if (rows < 6) continue;
+        const title = (named ? heading.textContent : "View table") + " · " + rows + " rows";
+        linkDetail(nodes,title,reader=>renderMarkdown(reader,tableSources.get(block)()));
+      } else if (block.matches(".code-block")) {
+        const code = block.querySelector("pre:not(.code-excerpt) code");
+        const format = code?.dataset.language;
+        if (!/^(?:jsonl?|ndjson|csv|tsv|ya?ml|xml|text|log)$/i.test(format)) continue;
+        const data = code.textContent;
+        if (data.length < 480 && data.trimEnd().split("\n",6).length < 6) continue;
+        linkDetail(nodes,named ? heading.textContent : "View " + format.toUpperCase() + " data",
+          reader=>reader.append(element("pre","reply-detail-data",data)));
+      }
+    }
+    // Keep an author's opening and closing remarks verbatim, including a heading
+    // introducing the conclusion. Avoid hiding a short passage between two long ones.
+    if (source.length < 2400 || !blocks.every(block=>block.matches("p,ul,ol,blockquote,hr,h1,h2,h3,h4,h5,h6"))) return;
+    let end = blocks.length;
+    if (blocks.at(-1).matches("p")) {
+      end--;
+      if (blocks[end-1]?.matches("h1,h2,h3,h4,h5,h6")) end--;
+    }
+    const middle = blocks.slice(blocks.indexOf(first)+1,end);
+    if (middle.reduce((size,block)=>size+block.textContent.length,0) >= 1200)
+      linkDetail(middle,"Read full reply",reader=>renderMarkdown(reader,source));
+  }
+
   function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {
     const user = label === "You";
     const article = element("article", "chat-turn");
@@ -2070,6 +2136,7 @@ function createDesktopTranscript(chat, openRestart) {
           const hasWork = summary?.files.length || summary?.commands.length;
           if (hasWork) workSummary(article, summary);
           if (source) {
+            if (document.getElementById("responseDetail")?.value === "compact") compactReply(body,source);
             // Only fold a brief paragraph into the header. Keep the footer within
             // reach at the end of longer answers, code, tables and recorded work.
             const compact = !hasWork && body.firstElementChild?.matches("p:only-child") && body.textContent.length <= 160;
