@@ -928,7 +928,7 @@ function createAttachmentChips(by, post, review) {
   function clearShare() {
     for (const open of list.querySelectorAll(".attachment-open[data-share]")) {
       delete open.dataset.share;
-      open.querySelector(".file-scale")?.remove();
+      open.querySelector(".file-share")?.remove();
       describeAttachment(open);
     }
   }

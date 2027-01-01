@@ -195,7 +195,8 @@
 @media (max-width:760px) { #transcriptFind:not([hidden]) { width:calc(100% - 16px) } }
 #chat ::highlight(transcript-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #chat ::highlight(transcript-current) { color:HighlightText; background:Highlight }
-#chat .reply-markdown p.balanced-reply { text-wrap:balance }
+#chat .reply-markdown p.balanced-reply,
+#exchangeReply > p:only-child:not(:has(br,code)) { text-wrap:balance }
 #chat .reply-unit { white-space:nowrap }
 #chat .chat-turn {
   min-width: 0;
@@ -242,6 +243,8 @@
 #chat .prompt-disclosure::after { content:""; display:inline-block; width:.4em; height:.4em; margin:0 .4em .15em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
 #chat .prompt-disclosure[aria-expanded=true]::after { transform:rotate(225deg); vertical-align:-.15em }
 #chat .reply-table {
+  /* Keep the visually hidden dates inside this scroller, even on a wide grid. */
+  position:relative;
   container-type:inline-size scroll-state;
   display:flex;
   flex-wrap:wrap;
@@ -839,6 +842,10 @@
   #chat .work-invocation[aria-expanded=false] code[data-middle] span:nth-child(2)::before {
     content:" … " / ""; font:var(--type-code) var(--mono); color:var(--secondary)
   }
+}
+@container work-command (max-width:26rem) {
+  #chat .work-raw-toggle svg { display:none }
+  #chat .work-invocation[aria-expanded=false] { padding-inline-end:1px; gap:.3rem }
 }
 #chat .work-raw { width:100%; min-width:0 }
 #chat .work-command .work-raw .work-stream { margin-block:5px 2px }

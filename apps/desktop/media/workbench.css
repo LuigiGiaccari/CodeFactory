@@ -1885,7 +1885,11 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageSpendingShare { color:var(--review-error) }
 #nextRequestOverview[data-over-budget=true] #usageContextShare { color:var(--review-error) }
 #usageCostDetails,#usageRemaining { grid-column:1 / -1 }
-#usageMeters #usageRemaining { font:500 var(--type-meta) var(--ui); color:var(--accent); font-variant-numeric:tabular-nums }
+#usageMeters #usageRemaining {
+  grid-area:2/2; text-align:end; font:500 var(--type-meta) var(--ui); color:var(--accent);
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+#usageMeters #conversationSpending:has(#usageRemaining:not([hidden])) #usageSpendingTrack { grid-column:1/2 }
 #usageMeters #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageRemaining { color:var(--review-error) }
 #usageMeters #conversationSpending { grid-template-columns:auto minmax(0,1fr) 1.4rem 24px; column-gap:4px }
 #usageMeters #insightCost { grid-area:1/2/2/4 }
@@ -2766,8 +2770,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #writingMenu #improve { display:flex; width:100%; align-items:center; gap:8px; padding:6px 9px; color:var(--text) }
 #writingMenu #improve .action-label { position:static; width:auto; height:auto; clip-path:none; white-space:normal }
 @container composer-toolbar (max-width:25rem) {
-  #composerInfo .composer-usage { flex-wrap:wrap; row-gap:3px }
-  #composerInfo .composer-usage #editConversationBudget { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100% }
+  #composerInfo .composer-usage { flex-wrap:nowrap }
+  #composerInfo .composer-usage #editConversationBudget { white-space:normal; text-wrap:balance; min-width:0 }
   #composerInfo #editConversationBudget::before { content:none }
   .composer-options { min-width:min(100%,13rem); flex-wrap:wrap; row-gap:3px }
   .composer-options #models { min-width:5rem; flex:1 1 5rem }
@@ -3935,7 +3939,6 @@ body > main:has(> .center-file[open]) { position:relative }
 #modelDialog .model-draft-fields:not(:has(> :not([hidden]))) { display:none }
 #modelDialog #replyEstimateLabel:not([hidden]) { display:flex; align-items:center; gap:6px; color:inherit; font:400 var(--type-control) var(--ui) }
 #modelDialog #replyEstimate { width:6.5em; flex:none }
-@media (max-width:500px) { #modelDialog #replyEstimate { width:5.7em } }
 @media (max-width:560px) {
   #modelDialog :is(.model-limit-fields,.model-sample-fields) {
     display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; padding:5px 8px;

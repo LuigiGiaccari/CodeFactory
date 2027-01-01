@@ -172,6 +172,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#modelColumns .model-context-unit").innerText(),"tokens");
     assert.match(await page.locator("#modelKeys").textContent(),/Tab to a model for limits/);
     await page.locator("#modelLimitHeading").click();
+    await page.locator(".model-results #modelCollapse").waitFor();
     const sampleInput=page.locator("#sampleInput");
     assert.ok(await sampleInput.isHidden());
     await page.locator("#modelSampleHeading").click();
@@ -213,7 +214,6 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await capacityDetail.textContent(),expectedDetail,"The capacity stays attributed after focus leaves the model");
     await choice.focus();
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Draft · ~.+ tokens/);
-    assert.ok(await page.locator(".model-results #modelCollapse").isVisible());
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     assert.ok(await page.locator("#modelDraftEstimate").evaluate(node=>node.getBoundingClientRect().bottom<=document.querySelector("#modelColumns").getBoundingClientRect().top));

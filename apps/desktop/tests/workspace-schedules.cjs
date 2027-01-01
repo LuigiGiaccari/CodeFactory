@@ -111,8 +111,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await allVisible.uncheck();
     assert.ok(!(await pick.isChecked()));
     assert.ok(await manager.locator("#openScheduleHint").isHidden());
-    assert.ok(await first.locator('.agenda-delivery [data-action="run"] + [data-action="open"]').isVisible());
+    const inspect=first.locator('.agenda-delivery + [data-action="open"]');
+    assert.ok(await inspect.isVisible());
+    assert.equal(await inspect.innerText(),"Inspect without sending");
     const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
+    assert.equal(await first.locator(".agenda-delivery .agenda-consequence").textContent(),effect);
     assert.match(effect,/Skips other missed runs/);
     const dueState=await first.getAttribute("data-readiness");
     assert.match(effect,dueState==="closed" ? /Opens the chat/ : dueState==="busy" ? /Waits for the active turn/ : /Sends once when idle/);
