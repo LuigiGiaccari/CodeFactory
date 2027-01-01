@@ -112,14 +112,16 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
       const {webContents} = BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
       for (const message of messages) webContents.send("codefactory:response",message);
     },messages);
-    const narrative = ["The survey is complete.",...readings.map((value,i)=>("Station "+(i+1)+" recorded "+value+" °C. ").repeat(20)),
-      "The next survey is scheduled for Friday."].join("\r\n\r\n");
+    const narrative = ["The survey is complete.","## Observations",
+      readings.map((value,i)=>"- "+("Station "+(i+1)+" recorded "+value+" °C. ").repeat(20)).join("\r\n"),
+      "## Next survey","The next survey is scheduled for Friday."].join("\r\n\r\n");
     await send([{type:"clear"},{type:"running"},{type:"delta",text:narrative.slice(0,2000)},{type:"delta",text:narrative.slice(2000)}]);
     assert.equal(await page.locator("#chat .reply-detail-link").count(),0);
     await send([{type:"finished",outcome:"complete"}]);
     await open("Read full reply");
     await details.getByText("The next survey is scheduled for Friday.").waitFor();
-    assert.equal(await details.locator("p").count(),8);
+    assert.equal(await details.locator("li").count(),6);
+    await page.locator("#chat").getByRole("heading",{name:"Next survey"}).waitFor();
     assert.equal(await page.locator("#chat .turn-body p:visible").count(),2);
     await page.locator("#closeProjectTool").click();
     assert.ok(await page.locator("#chat .reply-detail-link").evaluate(link=>link===document.activeElement));

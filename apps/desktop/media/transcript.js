@@ -2087,10 +2087,17 @@ function createDesktopTranscript(chat, openRestart) {
           reader=>reader.append(element("pre","reply-detail-data",data)));
       }
     }
-    // For long prose without an authored section break, keep the opening and closing
-    // paragraphs verbatim. The reading view has the entire original answer.
-    if (source.length >= 2400 && blocks.length >= 5 && blocks.every(block=>block.matches("p")))
-      linkDetail(blocks.slice(1,-1),"Read full reply",reader=>renderMarkdown(reader,source));
+    // Keep an author's opening and closing remarks verbatim, including a heading
+    // introducing the conclusion. Avoid hiding a short passage between two long ones.
+    if (source.length < 2400 || !blocks.every(block=>block.matches("p,ul,ol,blockquote,hr,h1,h2,h3,h4,h5,h6"))) return;
+    let end = blocks.length;
+    if (blocks.at(-1).matches("p")) {
+      end--;
+      if (blocks[end-1]?.matches("h1,h2,h3,h4,h5,h6")) end--;
+    }
+    const middle = blocks.slice(blocks.indexOf(first)+1,end);
+    if (middle.reduce((size,block)=>size+block.textContent.length,0) >= 1200)
+      linkDetail(middle,"Read full reply",reader=>renderMarkdown(reader,source));
   }
 
   function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {
