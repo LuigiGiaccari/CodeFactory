@@ -2774,7 +2774,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #composerInfo .composer-usage #editConversationBudget { white-space:normal; text-wrap:balance; min-width:0 }
   #composerInfo #editConversationBudget::before { content:none }
   .composer-options { min-width:min(100%,13rem); flex-wrap:wrap; row-gap:3px }
-  .composer-options #models { min-width:5rem; flex:1 1 5rem }
+  .composer-options #models { min-width:4rem; flex:1 1 4rem }
   .composer-options #mode { flex:none }
   #composer #send { margin-inline-start:auto }
 }
