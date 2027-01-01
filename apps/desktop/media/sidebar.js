@@ -273,6 +273,7 @@
     syntaxText.style.transform = "translate(" + -filePreview.scrollLeft + "px," + -filePreview.scrollTop + "px)";
   }
   filePreview.addEventListener("scroll", () => { alignPreviewInk(); rememberFileLocation(); });
+  documentDisplay.addEventListener("scroll", rememberFileLocation);
   window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
   const copyReference = by("sideCopyReference");
@@ -3721,6 +3722,11 @@
   }
   function rememberFileLocation() {
     if (!shownLocation) return;
+    if (!shownLocation.file && fileDocument.visible) {
+      fileDocument.rememberPosition();
+      fileTabs.savePosition();
+      return;
+    }
     const pane = shownLocation.file ? turnDiff : filePreview;
     if (!pane.getClientRects().length) return;
     shownLocation.top = pane.scrollTop;
@@ -4656,6 +4662,8 @@
       by("sideSearchCurrentFile").hidden = imageOnly;
       function recordVisit() {
         shownLocation = saved || ((refresh || paging) && previous) || {path};
+        if (paging || pageMoved || shownLocation.revision !== result.revision)
+          shownLocation.documentTop = shownLocation.documentLeft = 0;
         Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
           revision:result.revision,status:status.textContent,changed:changedFiles.active(),image:imageOnly});
         rememberFileLocation();
@@ -4840,7 +4848,7 @@
       const source = historical || highlightRange || line !== undefined || !!match || !!endLine ||
         (restored?.sourceMode ?? (restored?.atLine !== undefined || restored?.end > restored?.start));
       shownLocation.sourceMode = source;
-      fileDocument.set(result,path,source);
+      fileDocument.set(result,path,source,shownLocation);
       if (fileDocument.visible && !fileReader.hidden && (focus || document.activeElement === filePreview))
         documentDisplay.focus({preventScroll:true});
     } catch (error) {

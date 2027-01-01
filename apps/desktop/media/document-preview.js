@@ -1,6 +1,11 @@
 // The same viewer is used by workspace tabs and confirmed external chat links.
 function createDocumentPreview(container, sourceButton, onModeChange) {
-  let display, sourceText, name;
+  let display, sourceText, name, visit;
+  function rememberPosition() {
+    if (display?.kind !== "markdown" || !container.getClientRects().length) return;
+    visit.documentTop = container.scrollTop;
+    visit.documentLeft = container.scrollLeft;
+  }
   function showSource(source) {
     const rendered = !!display && !source;
     container.hidden = !rendered;
@@ -31,24 +36,30 @@ function createDocumentPreview(container, sourceButton, onModeChange) {
     } else {
       const image = document.createElement("img");
       image.alt = name;
-      image.onerror = () => { container.textContent = "Could not display this image."; };
+      image.onerror = () => {
+        if (image.parentNode === container) container.textContent = "Could not display this image.";
+      };
       image.src = display.url;
       container.append(image);
     }
-    container.scrollTop = 0;
+    container.scrollTop = visit.documentTop ?? 0;
+    container.scrollLeft = visit.documentLeft ?? 0;
   }
   sourceButton.onclick = () => {
     const source = !container.hidden;
+    if (source) rememberPosition();
     showSource(source);
     onModeChange?.(source);
   };
   return {
-    set(result, path, source = false) {
+    set(result, path, source = false, location = {}) {
+      visit = location;
       display = result?.display;
       name = path;
       sourceText = result?.text;
       showSource(typeof sourceText === "string" && source);
     },
+    rememberPosition,
     get visible() { return !container.hidden; },
   };
 }

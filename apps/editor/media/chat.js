@@ -2075,7 +2075,7 @@ function conversationCitation(label,target) {
   if (editor) chat.addEventListener("open-chat-link",event=>post("openConversationLink",event.detail));
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map(), defaultRoutingProfile;
-  const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart,insights.replyDetail);
   const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat,{pastes,links:context.links,readingAnchor,offerReturn});
   const fileReference = transcript?.fileReference || ((label,destination,implicit) => {
     const target = conversationFileTarget(destination,implicit);

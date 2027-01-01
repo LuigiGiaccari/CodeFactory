@@ -1,5 +1,6 @@
 import { completionOptions } from "./classify.js";
 import { excerpt } from "./continuity.js";
+import { parseModelAssignments, quotedDraft } from "./model-assignments.js";
 import { resolveSelection, selectRoute } from "./router.js";
 import { subagentFamilies } from "./subagent-routing.js";
 
@@ -40,6 +41,11 @@ export function requireModel(config, name, shorthand = false) {
   return id;
 }
 
+export function modelRecipient(config,name) {
+  try { return Boolean(requireModel(config,name,true)); }
+  catch (error) { return /ambiguous/i.test(error.message); }
+}
+
 // A provider-chosen tool argument can't authorize changing a pin or spending
 // outside the router pool. Match a model assignment in the user's own draft.
 function assignedInDraft(config, draft, id, requestedName) {
@@ -54,9 +60,8 @@ function assignedInDraft(config, draft, id, requestedName) {
     if (parts) forms.add(parts.join("[ \\t./_-]*"));
   }
   if (!forms.size) return false;
-  const quoted = /```[\s\S]*?(?:```|$)|^[ \t]*>[^\n]*|"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`/gm;
   const labels = new Set(names.filter(Boolean).map(normalized));
-  const text = draft.replace(quoted,block => {
+  const text = draft.replace(quotedDraft,block => {
     const label = block.slice(1,-1);
     return label.length <= 160 && labels.has(normalized(label)) ? label : " ";
   });
@@ -87,10 +92,13 @@ export function turnModel(config, prompt = "") {
     try { model=namedModel(config,match[1]); }
     catch (error) { error.modelDirectiveRange=match.indices[1]; throw error; }
     if (!model) return;
-    // Keep multi-model instructions intact for the coordinator and its
-    // consult_model calls, e.g. "Use A to review and ask B to summarize".
+    // Let the batch planner validate every recipient before sending the
+    // first task. A single Use directive otherwise consumes the entire draft.
+    const batch = parseModelAssignments(prompt);
+    // "Use A to write a note and send it to the design chat" still pins A.
+    if (batch?.items.slice(1).some(item=>item.explicit || !item.delivery || modelRecipient(config,item.model))) return;
+    // Leave mixed instructions for the coordinator, e.g. "then consult B".
     const rest = prompt.slice(match[0].length);
-    if (/(?:\b(?:and|then)|[,;])\s+(?:ask|consult|use)\s+[^\r\n]+?\s+to\s/i.test(rest)) return;
     if (/\b(?:and|then|use|using|ask|consult|via|with|delegate)\b/i.test(rest) &&
       config.models.some(entry => entry.id !== model && assignedInDraft(config,rest,entry.id))) return;
     return {model,prefix:match[0].length,range:match.indices[1]};
