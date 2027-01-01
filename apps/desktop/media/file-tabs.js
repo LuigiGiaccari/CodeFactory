@@ -83,6 +83,7 @@ function createFileTabs(by,storage,open,comparison) {
         path:item.path,repository:item.repository,repositoryLabel:item.repositoryLabel,
         atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,sourceMode:item.sourceMode,image:item.image,
         start:item.start,end:item.end,direction:item.direction,top:item.top,left:item.left,
+        documentTop:item.documentTop,documentLeft:item.documentLeft,
         pagePositions:[...(item.pagePositions || [])]
       }))));
     } catch { /* The current window retains its pins if storage is unavailable. */ }

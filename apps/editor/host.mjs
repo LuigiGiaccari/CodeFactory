@@ -232,8 +232,11 @@ export function createChatHost(api) {
   }
   async function refresh(adoptNewDraft=false, firstWorkspace=false, resumed) {
     await showLocation(adoptNewDraft,firstWorkspace);
-    if (resumed) post("resumed",resumed);
     const instance = await getEngine();
+    // History renders before ready. Give it the saved detail without making
+    // a preference read error hide the conversation.
+    try { responseDetail = await instance.responseDetail?.({workspace}) ?? "compact"; }
+    finally { if (resumed) post("resumed",{...resumed,responseDetail}); }
     const records = workspace ? await instance.sessions(workspace,sessionId) : [];
     firstDraft=records.some(record=>record.sessionId===sessionId && record.firstDraft);
     const sessions = records.filter(record=>!record.promptDraft);
@@ -250,7 +253,6 @@ export function createChatHost(api) {
       routingEngine = instance;
     }
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
-    responseDetail = await instance.responseDetail?.({workspace}) ?? "compact";
     const savedTabTextDrafts=[];
     post("ready", {
       canEditConversationBudget:Boolean(workspace),

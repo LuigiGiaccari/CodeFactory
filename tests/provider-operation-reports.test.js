@@ -6,7 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { recordOperationFailure, recordProviderFailure } from "../packages/engine/fallback-diagnostics.js";
 import { turnDiagnostics } from "../packages/engine/reports.js";
-import { readSession, withSession } from "../packages/engine/sessions.js";
+import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 
 const primary = "fixture-hidden-model-a", backup = "fixture-hidden-model-b";
 const text = content=>Response.json({choices:[{message:{role:"assistant",content},finish_reason:"stop"}]});
@@ -82,6 +82,30 @@ test("a successful third provider preserves each distinct upstream failure in th
   ]);
   assert.equal(report.lastFailedCompletion.httpStatus,503);
   assert.doesNotMatch(JSON.stringify(report),/fixture-hidden/);
+});
+
+test("usage retains fallback decisions when a failed call closes a ledger segment",async t=>{
+  const f=await setup(t,(_request,call)=>call%2 ? unavailable() : text("done"));
+  const expected={reason:"next_candidate",remainingCandidates:2};
+  for (const index of [127,128,129,256]) {
+    const sessionId=await withSession(f.home,f.workspace,undefined,async(session,_root,save)=>{
+      session.ledger=Array.from({length:index-1},()=>({model:primary,kind:"completion",status:"success"}));
+      await save();
+      return session.sessionId;
+    });
+    const scope={workspace:f.workspace,sessionId};
+    assert.equal((await f.run({sessionId})).text,"done");
+    const manifest=await readManifest(f.home,f.workspace,sessionId);
+    assert.equal(manifest.ledgerCheckpoint.count,Math.floor((index+1)/128)*128);
+    assert.equal(manifest.ledgerCheckpoint.costs.failedCalls,index===129 ? 0 : 1);
+    const page=await f.engine.requestInsights({...scope,before:index,failures:true});
+    assert.deepEqual(page.inferences.map(call=>[call.index,call.failure.fallbackDecision]),[[index,expected]]);
+    const summary=await f.engine.conversationUsageSummary(scope);
+    assert.deepEqual(summary.inferences[index-1].failure.fallbackDecision,expected);
+    assert.equal(summary.cost.calls,index+1);
+    assert.equal(summary.cost.failedCalls,1);
+    assert.equal(summary.inferences[index].failure,undefined);
+  }
 });
 
 test("earlier attempts retain a safe finish reason and constrain imported upstream details",()=>{

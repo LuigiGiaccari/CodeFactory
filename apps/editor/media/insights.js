@@ -376,19 +376,22 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
   const scope=desktop && by("detailScope");
   const valid=value=>["compact","default","detailed"].includes(value);
   let scopedKey, shared="compact";
-  const override=()=>scopedKey && drafts.read(scopedKey);
+  const override=()=>{
+    const value=scopedKey && drafts.read(scopedKey);
+    return valid(value) ? value : undefined;
+  };
   function reflectDetail() {
     if (!scope || !detail.options) return;
     const value=override(), badge=by("detailBadge"), clear=by("clearChatDetail");
     const label=v=>Array.from(detail.options).find(o=>o.value===v)?.textContent;
-    clear.hidden=badge.hidden=!valid(value);
-    badge.textContent=valid(value) ? label(value) : "";
+    clear.hidden=badge.hidden=!value;
+    badge.textContent=value ? label(value) : "";
     clear.textContent="Use default · "+label(shared);
     // Keep the scope in the accessible name. A separate focus tooltip on
     // this menu trigger would consume Escape before it could close the menu.
     const options=by("writingTools");
-    options.title=valid(value) ? "This chat · "+label(value)+" · Default · "+label(shared) : "Options";
-    options.setAttribute("aria-label",valid(value) ? "Options · "+options.title : "Options");
+    options.title=value ? "This chat · "+label(value)+" · Default · "+label(shared) : "Options";
+    options.setAttribute("aria-label",value ? "Options · "+options.title : "Options");
   }
   if (scope) by("clearChatDetail").onclick=()=>{
     if (!scopedKey) return;
@@ -404,16 +407,17 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
       if (valid(previous) && !drafts.read(scopedKey)) drafts.save(scopedKey,previous);
       drafts.save(from+".responseDetail","");
     }
-    const value=scopedKey && drafts.read(scopedKey);
+    const value=override();
     scope.disabled=!key;
-    scope.value=valid(value) ? "chat" : "all";
-    detail.value=valid(value) ? value : shared;
+    scope.value=value ? "chat" : "all";
+    detail.value=value ?? shared;
     reflectDetail();
   }
   if (scope) scope.onchange=()=>{
     if (!scopedKey) return;
     if (scope.value==="chat") {
-      if (valid(override())) detail.value=override();
+      const value=override();
+      if (value) detail.value=value;
       else drafts.save(scopedKey,detail.value);
     } else detail.value=shared;
     reflectDetail();
@@ -427,7 +431,13 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
   };
   return {
     selectDetail,
-    detailOverride:()=>scope && valid(override()) ? {detailOverride:override()} : {},
+    // The selector can be editing the shared default while a chat override
+    // still governs both the request and its presentation.
+    replyDetail:()=>override() ?? shared,
+    detailOverride() {
+      const detailOverride=override();
+      return detailOverride ? {detailOverride} : {};
+    },
     estimate(value) { estimate=value; render(); },
     receive(message) {
       gitReview(message);
@@ -440,7 +450,8 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
       }
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
-      if (message.type === "ready" || message.type === "responseDetail") {
+      if (message.type === "ready" || message.type === "responseDetail" ||
+          (message.type === "resumed" && valid(message.responseDetail))) {
         shared=message.responseDetail ?? message.value ?? "compact";
         if (!scope || scope.value!=="chat") detail.value=shared;
         reflectDetail();

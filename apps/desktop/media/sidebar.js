@@ -288,6 +288,7 @@
     syntaxText.style.transform = "translate(" + -filePreview.scrollLeft + "px," + -filePreview.scrollTop + "px)";
   }
   filePreview.addEventListener("scroll", () => { alignPreviewInk(); rememberFileLocation(); });
+  documentDisplay.addEventListener("scroll", rememberFileLocation);
   window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
   const copyReference = by("sideCopyReference");
@@ -3814,7 +3815,8 @@
   function rememberFileLocation() {
     if (!shownLocation) return;
     if (!shownLocation.file && fileDocument.visible) {
-      shownLocation.reading=fileDocument.reading();
+      fileDocument.rememberPosition();
+      fileTabs.savePosition();
       return;
     }
     const pane = shownLocation.file ? turnDiff : filePreview;
@@ -4943,6 +4945,10 @@
       by("sideSearchCurrentFile").hidden = imageOnly;
       function recordVisit() {
         shownLocation = saved || ((refresh || paging) && previous) || {path};
+        if (paging || pageMoved || shownLocation.revision !== result.revision) {
+          shownLocation.documentTop = shownLocation.documentLeft = 0;
+          delete shownLocation.reading;
+        }
         Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
           revision:result.revision,status:status.textContent,changed:changedFiles.active(),image:imageOnly});
         rememberFileLocation();
@@ -4952,8 +4958,8 @@
       if (imageOnly) {
         setPreviewText("");
         lineNumbers.textContent = status.textContent = "";
-        fileDocument.set(result,path);
         recordVisit();
+        fileDocument.set(result,path,false,shownLocation);
         if (focus && !fileReader.hidden) documentDisplay.focus({preventScroll:true});
         return;
       }
@@ -5142,7 +5148,7 @@
       const source = historical || highlightRange || line !== undefined || !!match || !!endLine ||
         (restored?.sourceMode ?? (restored?.atLine !== undefined || restored?.end > restored?.start));
       shownLocation.sourceMode = source;
-      fileDocument.set(result,path,source,restored?.reading);
+      fileDocument.set(result,path,source,shownLocation);
       if (fileDocument.visible && !fileReader.hidden && (focus || document.activeElement === filePreview))
         documentDisplay.focus({preventScroll:true});
     } catch (error) {

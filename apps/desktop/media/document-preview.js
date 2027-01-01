@@ -21,7 +21,13 @@ function documentReference(path,target) {
 
 // The same viewer is used by workspace tabs and confirmed external chat links.
 function createDocumentPreview(container, sourceButton, onModeChange, actions={}) {
-  let display, sourceText, name, first, savedReading, viewer;
+  let display, sourceText, name, first, visit, viewer;
+  function rememberPosition() {
+    if (!viewer?.reading || !container.getClientRects().length) return;
+    visit.documentTop=container.scrollTop;
+    visit.documentLeft=container.scrollLeft;
+    visit.reading=viewer.reading();
+  }
   const make=(tag,text,className)=>{
     const node=document.createElement(tag);
     if (className) node.className=className;
@@ -331,9 +337,18 @@ function createDocumentPreview(container, sourceButton, onModeChange, actions={}
     document.addEventListener("selectionchange",selectionChanged);
     bar.append(button("Find text",findDisplayed),back,status,quote,find,excerpt);
     container.append(article);
+    // Keep exact scroll offsets for the same layout and persisted tabs.
+    // On reflow, anchor the restored view relative to its nearest heading.
+    container.scrollLeft=visit.documentLeft ?? 0;
+    container.scrollTop=visit.documentTop ?? 0;
+    const savedReading=visit.reading;
     if (savedReading) {
       const block=visible.find(node=>span(node).start===savedReading.line);
-      if (block) container.scrollTop+=position(block)-savedReading.offset;
+      // A filter can change the toolbar height even at exactly the same width.
+      if (block) {
+        const shift=position(block)-savedReading.offset;
+        if(Math.abs(shift)>=1) container.scrollTop+=shift;
+      }
     }
     return {
       reading() {
@@ -349,7 +364,6 @@ function createDocumentPreview(container, sourceButton, onModeChange, actions={}
     };
   }
   function showSource(source) {
-    if (viewer?.reading) savedReading=viewer.reading();
     viewer?.dispose?.();
     viewer=undefined;
     container.onkeydown=container.onscroll=null;
@@ -363,6 +377,7 @@ function createDocumentPreview(container, sourceButton, onModeChange, actions={}
     viewer=display.kind==="markdown" ? showMarkdown() : display.kind==="html" ? showReport() : showImage();
   }
   function toSource(span) {
+    rememberPosition();
     showSource(true);
     onModeChange?.(true,span);
   }
@@ -372,15 +387,15 @@ function createDocumentPreview(container, sourceButton, onModeChange, actions={}
     onModeChange?.(false);
   };
   return {
-    set(result,path,source=false,reading) {
+    set(result,path,source=false,location={}) {
+      visit=location;
       display=result?.display;
       name=path;
       sourceText=result?.text;
       first=result?.firstLine || 1;
-      savedReading=reading;
       showSource(typeof sourceText==="string" && source);
     },
-    reading:()=>viewer?.reading?.() || savedReading,
+    rememberPosition,
     find:()=>viewer?.find?.(),
     jump({url,canReturn}) {if (display?.url===url) viewer?.jump?.(canReturn);},
     get visible() { return !container.hidden; },
