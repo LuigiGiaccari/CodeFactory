@@ -83,7 +83,7 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     assert.equal(await report.getByAltText("Sample").evaluate(async img=>{await img.decode();return img.naturalWidth;}),1);
     assert.equal(await preview.locator("iframe").getAttribute("sandbox"),"");
     await open("Site photo");
-    await page.waitForFunction(()=>document.querySelector("#sideDocumentDisplay > img")?.naturalWidth === 1);
+    await page.waitForFunction(()=>document.querySelector("#sideDocumentDisplay .image-viewport > img")?.naturalWidth === 1);
     assert.ok(await page.locator("#sideDocumentSource").isHidden());
     assert.ok(await page.locator("#sideFilePreview").isHidden());
     const tree = page.locator("#projectToolDrawer #sideTree");
