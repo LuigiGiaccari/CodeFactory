@@ -931,6 +931,17 @@ function customizationControls(by,post,estimateDraft,desktop) {
     render(); // Keep the switch in its saved state until the user confirms.
     if (affected.length) confirmSwitches((enabled ? "Enable" : "Disable")+" all "+kind+"s",affected,enabled);
   };
+  function updateResourceCounts() {
+    // When skills load on demand there is no manual selection column to count.
+    const automatic=kind==="skill" && !pending() && !chosenAgent && !chosenSkills.size &&
+      catalog.some(item=>item.kind==="skill" && item.onDemand && available(item)) &&
+      catalog.every(item=>item.kind!=="skill" || item.onDemand || !available(item));
+    by("resourceSelected").textContent=automatic ? "Skills load when needed" :
+      (chosenSkills.size+Number(!!chosenAgent))+" selected";
+    by("resourceActive").hidden=automatic;
+    by("resourceChatTokens").textContent=automatic ? "0 tokens" : chatTokenCount;
+  }
+  let chatTokenCount="";
   function checkChoices() {
     const invalid=catalog.filter(item=>item.disabled && (item.id===chosenAgent || chosenSkills.has(item.id)));
     apply.disabled=saving || !loaded || invalid.length>0;
@@ -964,9 +975,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
       }
       by("resourceInactive").textContent="Review "+counts.join(" · ");
       const total=selected.reduce((sum,item)=>sum+item.tokens,0);
-      by("resourceChatTokens").textContent=Number.isFinite(total)
+      chatTokenCount=Number.isFinite(total)
         ? (total ? "~"+total.toLocaleString() : "0")+" tokens in chat"
         : "Token estimate unavailable";
+      updateResourceCounts();
     }
     status.textContent=[rescanSummary,invalid.length ? "Unavailable selections: "+invalid.map(item=>item.name).join(", ")+
       ". Change or clear these choices before applying." : ""].filter(Boolean).join(" ");
@@ -1197,6 +1209,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
         filter.value==="inactive" ? isSelected(item) && !available(item) : true));
     if (desktop) {
       const onDemand=kind==="skill" && shown.length>0 && shown.every(item=>item.onDemand && available(item));
+      updateResourceCounts();
       by("resourcePolicy").hidden=onDemand;
       by("resourcePolicy").textContent="In chat";
       if (onDemand) by("resourceCount").textContent+=filtered ? " · Shown on demand" : " · On demand";
@@ -2601,7 +2614,9 @@ function conversationCitation(label,target) {
     const hint = by("attachmentMessageHint");
     if (hint) {
       hint.hidden = !needsAttachmentMessage || locked;
-      hint.textContent = hint.hidden ? "" : "Add a message to send the attached text.";
+      hint.textContent = hint.hidden ? "" : hint.dataset.change ?
+        "What should I check in "+(hint.dataset.changeFilename ? "this change?" : "the attached changes?") :
+        "Add a message to send the attached text.";
     }
     suggestions.updateButtons(blocked);
     by("send").disabled = blocked || needsAttachmentMessage || draftFiles && (context.links?.blocked() || hasMissingAttachments) ||

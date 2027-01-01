@@ -138,7 +138,8 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
     label.textContent = breakdown;
     label.title = breakdown;
     const shareLabel = by("usageSpendingShare");
-    shareLabel.hidden = details.hidden = by("usageSpendingTrack").hidden = true;
+    const remaining=by("usageRemaining");
+    remaining.hidden=shareLabel.hidden = details.hidden = by("usageSpendingTrack").hidden = true;
     if (!summary) return;
     const {spent,limit,partial,other,counted} = summary;
     if (!cost.budget) {
@@ -154,6 +155,12 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
     }
     if (!counted && partial) return;
     const ratio = (counted?.total ?? 0) / cost.budget.amount;
+    if (!partial && !other.length) {
+      const balance=cost.budget.amount-(counted?.total ?? 0);
+      remaining.textContent=balance===0 ? "Limit reached" : (spent.startsWith("~") ? "~" : "")+
+        charge(cost.budget.currency,Math.abs(balance))+(balance>0 ? " left" : " over limit");
+      remaining.hidden=false;
+    }
     const share = ratio > 0 && ratio < .001 ? "<"+percent(.001) : percent(ratio);
     shareLabel.textContent = share;
     shareLabel.hidden = false;
@@ -2938,6 +2945,10 @@ function inferenceHistory(by,desktop) {
       const matches=Number.isFinite(total) && total===accounted;
       const notices=[];
       const included=matches && Number.isFinite(usage.inputTokens) && Number.isFinite(usage.outputTokens) && derived===total;
+      if (included && inputRemainder && !mix.read && !mix.write) {
+        return {text:"Input "+number(usage.inputTokens)+" · Output "+number(usage.outputTokens),
+          included,note:"Cache breakdown unavailable",missing:missing.join(", ")};
+      }
       if (inputRemainder && (mix.read || mix.write)) {
         notices.push("Input includes the cache counts shown");
       } else if (Number.isFinite(usage.inputTokens)) {
@@ -3914,8 +3925,8 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const scope=[modelName,failures ? "Failed only" : "All statuses",orderName].join(" · ");
     const filters=by("usageFilters");
     const active=Number(!!by("inferenceOrder").value)+Number(!!by("inferenceModel").value)+Number(!!failures);
-    const summary=[failures && "Failed",by("inferenceOrder").value && orderName,modelName,!active && orderName];
-    filters.dataset.scope=["Filters",...summary].filter(Boolean).join(" · ")+" ▾";
+    const summary=[failures && "Failed",by("inferenceOrder").value && orderName,by("inferenceModel").value && modelName];
+    filters.dataset.scope=active ? "Filters ("+active+") · "+summary.filter(Boolean).join(" · ")+" ▾" : "Filters ▾";
     filters.setAttribute("aria-description",scope);
     filters.dataset.expanded=active ? "Filters ("+active+") ▴" : "Filters ▴";
     filters.textContent=filters.getAttribute?.("aria-expanded")==="true" ? filters.dataset.expanded : filters.dataset.scope;
@@ -3931,8 +3942,8 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
     const {kind,index,pinned,pair,unavailable}=exportRows();
-    by("matchingCallCount").textContent=kind==="matching" ? "" : " ("+count.toLocaleString()+")";
-    by("singleCallName").textContent="Current call"+(index ? " #"+index+" (1)" : "");
+    by("matchingCallCount").textContent=count.toLocaleString();
+    by("singleCallCount").textContent=index ? "#"+index : "Select a call";
     const pending=by("pendingCallExport"), reveal=by("revealCall"), input=by("callNumber");
     pending.hidden=reveal.hidden || input.valueAsNumber===index || by("findCall").hidden;
     if (!pending.hidden) {
@@ -3944,8 +3955,8 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       if (requestedExport) pending.querySelector("span").textContent="Only #"+requestedExport.index+" · "+requestedExport.model+" · "+requestedExport.status+" · Filters stay in place.";
     }
     by("exportShowCall").hidden=!!requestedExport;
-    by("comparedCallName").textContent="Compared calls"+(pair ? " (2) #"+pinned+" and #"+index :
-      !pinned ? " · Pin a call first" : " · Select a different call");
+    by("comparedCallCount").textContent=pair ? "#"+pinned+" and #"+index :
+      !pinned ? "Pin a call first" : "Select a different call";
     by("exportCallScope").hidden=kind!=="matching" || unavailable;
     for (const choice of ["matching","single","compared","marked","intersection"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
     by("singleCallExport").disabled=!index;
@@ -3953,7 +3964,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const marked=history.markedIds(), hidden=history.hiddenMarks(), intersection=history.markedIds(true);
     by("intersectionCallLabel").hidden=!marked.length;
     by("intersectionCallExport").disabled=!intersection.length;
-    by("intersectionCallName").textContent="Marked and matching · "+intersection.length;
+    by("intersectionCallCount").textContent=intersection.length.toLocaleString();
     by("markedCallLabel").hidden=by("clearMarkedCalls").hidden=by("reviewMarkedCalls").hidden=!marked.length;
     by("undoClearMarks").hidden=!history.canUndoClear();
     by("undoClearMarks").textContent=history.lastRemoved() ? "Undo remove #"+history.lastRemoved() : "Undo clear marks";
@@ -3969,7 +3980,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       row.append(label,remove);
       return row;
     }));
-    by("markedCallName").textContent="Marked calls · "+marked.length+(hidden ? " ("+hidden+" outside filter)" : "");
+    by("markedCallCount").textContent=marked.length+(hidden ? " ("+hidden+" outside filter)" : "");
     for (const [choice,rows] of [["matching",history.matchingIds()],["marked",marked],["intersection",intersection]]) {
       const label=by(choice+"CallExport").parentElement;
       if (!label) continue;
@@ -3996,6 +4007,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const ids=kind==="intersection" ? intersection : kind==="marked" ? marked : null;
     const filtersApplied=[by("inferenceModel").value && modelName,failures && "Failed only",history.filter().cause && by("failureCause").selectedOptions[0].textContent,
       by("inferenceOrder").value && orderName].filter(Boolean).join(" · ");
+    by("exportCallRows").hidden=!!totals && (kind==="single" || kind==="compared");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
       ids ? "Export "+ids.length.toLocaleString()+(kind==="intersection" ? " marked and matching " : " marked ")+
         (ids.length===1 ? "call" : "calls")+" · #"+ids.slice(0,8).join(", #")+(ids.length>8 ? "…" : "") :

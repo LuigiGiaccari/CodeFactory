@@ -183,8 +183,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showPosition() {
     const multiple=targetMark && matches.length>1;
     prevHit.hidden=nextHit.hidden=!multiple;
-    position.textContent=targetMark ? (Number(targetMark.dataset.occurrence)+1)+" of "+matches.length+
-      (continuation ? " loaded" : "") : "";
+    position.textContent=targetMark ? "Match "+(Number(targetMark.dataset.occurrence)+1)+" / "+matches.length+
+      (continuation ? "+" : "") : "";
+    position.tabIndex=targetMark && continuation ? 0 : -1;
+    position.title=targetMark && continuation ? "More matches are available. Choose Load more to see them." : "";
+    position.ariaDescription=position.title || null;
   }
   function showTarget(mark) {
     if (targetMark) delete targetMark.dataset.target;
@@ -1426,10 +1429,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             contents.append(button);
           }
         }
+        // A whole-line mode belongs to the file when all its excerpts use it.
+        // Preserve local labels beside mixed exact-hit and full-line selections.
+        const exactFiles=new Set(previewRanges.filter(range=>range.column).map(fileKey));
         let previousFile, fileBlock, activeMark;
         for (const [i,item] of selections.entries()) {
           const code=document.createElement("pre");
           const range=request[i], header=document.createElement("div");
+          const fullLines=!source && !Number(context.value) && !exactFiles.has(fileKey(range));
           if (previousFile!==fileKey(range)) {
             const name=document.createElement("strong");
             name.textContent=item.name;
@@ -1438,6 +1445,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const fileHeader=document.createElement("div");
             fileHeader.className="excerpt-file";
             fileHeader.append(name);
+            if (fullLines) {
+              const mode=document.createElement("small");
+              mode.textContent="Full lines";
+              fileHeader.append(mode);
+            }
             fileBlock.append(fileHeader);
             contents.append(fileBlock);
             previousFile=fileKey(range);
@@ -1496,7 +1508,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             continue;
           }
           if (!visibleRange(range)) header.append("Earlier selection · "+(chosen[0].term || "outside the current results"));
-          if (!Number(context.value) && chosen.some(hit=>!hit.only || hit.wholeLine)) header.append(" · Full line"+(chosen.length>1?"s":""));
+          if (!source && !fullLines && !Number(context.value) && chosen.some(hit=>!hit.only || hit.wholeLine))
+            header.append((header.hasChildNodes() ? " · " : "")+"Full line"+(chosen.length>1?"s":""));
           const terms=new Map();
           for (const hit of chosen) if (hit.term) terms.set(hit.term,(terms.get(hit.term)||0)+(hit.hits?.length || 1));
           if (terms.size && new Set([...picked.values()].map(item=>item.term)).size>1) {

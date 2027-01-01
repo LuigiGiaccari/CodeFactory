@@ -50,7 +50,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
       const formatter=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
         second:date.getSeconds() ? "2-digit" : undefined});
       const [when,zone,model]=el.textContent.split("\n");
-      return when.includes(formatter.format(date)) && zone===formatter.resolvedOptions().timeZone &&
+      // The clock and its day period stay together when the preview wraps.
+      return when.includes(formatter.format(date).replaceAll(" ","\u00a0")) && zone===formatter.resolvedOptions().timeZone &&
         /^Model · .+/.test(model);
     }),"The local time matches the field and the model has its own line");
   }
@@ -94,7 +95,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
     const at=new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000;
     return new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"}).format(at)+
       " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
-        second:new Date(at).getSeconds() ? "2-digit" : undefined}).format(at);
+        second:new Date(at).getSeconds() ? "2-digit" : undefined}).format(at).replaceAll(" ","\u00a0");
   });
   assert.match(await preview.innerText(),/ · 5 runs/);
   assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
@@ -115,7 +116,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
       second:new Date(at).getSeconds() ? "2-digit" : undefined});
     const exact=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
       minute:"2-digit",second:"2-digit",timeZoneName:"short"});
-    return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000),exact.format(at+i*45*60000)]);
+    return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000).replaceAll(" ","\u00a0"),exact.format(at+i*45*60000)]);
   });
   const planned=await preview.textContent();
   assert.match(planned,/ · 3 runs[\s\S]+Run 2 · [\s\S]+Final run/);

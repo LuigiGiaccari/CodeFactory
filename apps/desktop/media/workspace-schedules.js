@@ -546,11 +546,12 @@
       tomorrow.setDate(today.getDate()+1);
       const local=times.map(at=>{
         const date=new Date(at);
-        const day=date.toDateString()===today.toDateString() ? "Today" :
-          date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
-        return day+" · "+clockTime(date);
+        const relative=date.toDateString()===today.toDateString() ? "Today" :
+          date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : "";
+        const day=relative ? relative+", "+shortDay.format(date) : dayFormat.format(date);
+        return day+" · "+clockTime(date).replaceAll(" ","\u00a0");
       });
-      const first=local[0]+(output===preview ? " · " : "\n")+zone+
+      const first=local[0]+(output===preview ? "\u00a0·\u00a0" : "\n")+zone+
         (remaining===null ? " · Repeating" : count===1 ? "" : " · "+count+" runs");
       const labels=local.slice(1,3).map((text,index)=>
         (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
@@ -667,10 +668,6 @@
       else if (late<0 && badge.previousElementSibling!==time) time.after(badge);
       const consequence=row.querySelector(".agenda-consequence");
       consequence.hidden=late<0;
-      const delivery=consequence.parentElement;
-      const sendGroup=delivery.querySelector(".agenda-send");
-      if (late>=0 && open.parentElement!==sendGroup) sendGroup.append(open);
-      if (late<0 && open.parentElement===sendGroup) delivery.after(open);
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
@@ -830,7 +827,11 @@
     filter.hidden=true;
     status.textContent="";
     const editing=kind==="edit", resume=kind==="resume";
-    by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : resume ? "Resume follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
+    by("workspaceSchedulesHeading").textContent=editing ? "Edit follow-up" : resume ? "Resume follow-up" : "Cancel follow-up";
+    const destination=by("workspaceScheduleSelection");
+    destination.replaceChildren(node("small","Destination"),node("span",[row.projectName || row.label,row.title || "Untitled conversation"].filter(Boolean).join(" · ")));
+    destination.title=row.location || row.label || "";
+    by("workspaceScheduleBody").scrollTop=0;
     by("scheduleOverlap").hidden=by("scheduleSpacing").hidden=true;
     gapChoice.value="0";
     undoStagger.hidden=true;
@@ -1156,10 +1157,8 @@
     actions.className="agenda-actions";
     const delivery=document.createElement("div");
     delivery.className="agenda-delivery";
-    const sendGroup=node("span",""), manageGroup=node("span","");
-    sendGroup.className="agenda-send";
-    sendGroup.append(run);
-    delivery.append(sendGroup,consequence);
+    const manageGroup=node("span","");
+    delivery.append(run,consequence);
     manageGroup.className="agenda-manage";
     manageGroup.append(...snoozeControls(row),editButton,more,menu);
     actions.append(delivery,open,manageGroup);
@@ -1737,6 +1736,7 @@
     }
   }
   function showList() {
+    by("workspaceSchedulesHeading").textContent="Scheduled follow-ups";
     form.hidden=true;
     agenda.hidden=false;
     refresh.hidden=false;

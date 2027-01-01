@@ -58,9 +58,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown[data-input]").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
-  assert.equal(await section.locator("#inferenceDetails").evaluate(el=>el.firstChild.textContent),"Output 4 + Input (breakdown unavailable) 16 = 20 tokens");
+  assert.equal(await section.locator("#inferenceDetails").evaluate(el=>el.firstChild.textContent),"Input 16 · Output 4");
   assert.equal(await latest.locator(".mix-unknown[data-input]").count(),1);
-  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Includes 16 recorded input tokens");
+  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Cache breakdown unavailable");
+  assert.equal(await section.locator("#usageFilters").getAttribute("data-scope"),"Filters ▾");
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
@@ -136,10 +137,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#pinCall").click();
   assert.ok(await comparison.isHidden());
   await section.locator("#exportCalls").click();
-  assert.match(await section.locator("#comparedCallName").textContent(),/Pin a call first/);
+  assert.match(await section.locator("#comparedCallCount").textContent(),/Pin a call first/);
   await section.locator("#singleCallExport").check();
-  assert.equal(await section.locator("#exportCallRows").textContent(),"Export current call #271 · success");
-  assert.equal(await section.locator("#singleCallName").textContent(),"Current call #271 (1)");
+  assert.ok(await section.locator("#exportCallRows").isHidden());
+  assert.equal(await section.locator("#singleCallName").textContent(),"Current call");
+  assert.equal(await section.locator("#singleCallCount").textContent(),"#271");
+  assert.ok(await section.locator("#exportTotals").isVisible());
   assert.ok(await section.locator("#exportCallScope").isHidden());
   await page.keyboard.press("Escape");
   await labels.getByText("#271",{exact:true}).waitFor();
@@ -201,7 +204,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#callTotal").innerText(),"of 370");
   await section.locator("#failedInferences").selectOption("failed");
   await waitSelected(370);
-  assert.match(await section.locator("#usageFilters").getAttribute("data-scope"),/^Filters · Failed/);
+  assert.match(await section.locator("#usageFilters").getAttribute("data-scope"),/^Filters \(\d+\) · Failed/);
   assert.match(await section.locator("#usageFilters").getAttribute("aria-description"),/Failed only/);
   assert.equal(await section.locator("#callNotice").innerText(),"");
   assert.match(await section.locator("#filterSelectionNotice").innerText(),/#3 excluded by Failed only/);

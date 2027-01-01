@@ -1,6 +1,15 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark,restorePreview}=require("../media/passage-bookmarks.js");
+const {adjacentPassageDifference,passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark,restorePreview}=require("../media/passage-bookmarks.js");
+
+test("only emphasize a single distinguishing value in otherwise equal neighbouring passages",()=>{
+  const text="Checkpoint 19 · The instrument is online.";
+  const result=adjacentPassageDifference(text,["Different item",text.replace("19","120")]);
+  assert.equal(result[0],"19");
+  assert.equal(result.index,text.indexOf("19"));
+  assert.equal(adjacentPassageDifference(text,[text,text.replace("19","20").replace("online","offline")]),undefined);
+  assert.equal(adjacentPassageDifference("ID 1",["ID 2"]),undefined);
+});
 
 test("passage insertion uses the preview order and includes each source question at most once",()=>{
   const picked=[

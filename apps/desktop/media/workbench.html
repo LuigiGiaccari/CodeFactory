@@ -23,9 +23,9 @@
     <span>Actions</span><span class="disclosure-arrow" aria-hidden="true"></span>
   </button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
-    <strong id="conversationMenuTitle"></strong>
+    <div class="conversation-menu-header"><strong id="conversationMenuTitle"></strong>
     <div class="conversation-reference"><span id="copyIdStatus" role="status">Conversation ID</span><code id="conversationRef" hidden></code>
-      <button id="copyConversationId" type="button" aria-label="Copy full conversation ID" title="Copy full conversation ID"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button></div>
+      <button id="copyConversationId" type="button" aria-label="Copy full conversation ID" title="Copy full conversation ID"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button></div></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
     <button id="showBookmarks" type="button" aria-haspopup="dialog" aria-controls="bookmarksDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg>Bookmarks<span id="bookmarkCount"></span></button>
     <button id="checkBranchPR" type="button" aria-haspopup="dialog" aria-controls="branchChecksDialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg>Check PR status</button>
@@ -120,6 +120,7 @@
     <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Shift+Delete">Close selected <kbd>Ctrl+Shift+Delete</kbd></button>
     <div id="tabCloseReason" role="status"></div>
     <button id="closeFinishedTabs" type="button" aria-haspopup="dialog">Close finished tabs…</button>
+    <button id="activateTabChoice" type="button" hidden></button>
     <button id="reviewMatchedTabs" type="button" hidden>Review matching tabs</button>
   </div>
   <button id="reopenConversationTab" type="button" aria-keyshortcuts="Control+Shift+T" hidden>Reopen closed chat <kbd aria-hidden="true">Ctrl+Shift+T</kbd></button>
@@ -438,10 +439,10 @@
         <fieldset id="callExportScope">
           <legend><span><span id="exportScopeHeading">Rows to save</span><button type="button" id="closeCallExport">Close export ×</button></span></legend>
           <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
-          <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
-          <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
-          <label id="markedCallLabel" hidden><input id="markedCallExport" name="callScope" type="radio"> <span id="markedCallName">Marked calls</span></label>
-          <label id="intersectionCallLabel" hidden><input id="intersectionCallExport" name="callScope" type="radio"> <span id="intersectionCallName">Marked and matching</span></label>
+          <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Current call</span><span id="singleCallCount"></span></label>
+          <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span><span id="comparedCallCount"></span></label>
+          <label id="markedCallLabel" hidden><input id="markedCallExport" name="callScope" type="radio"> <span id="markedCallName">Marked calls</span><span id="markedCallCount"></span></label>
+          <label id="intersectionCallLabel" hidden><input id="intersectionCallExport" name="callScope" type="radio"> <span id="intersectionCallName">Marked and matching</span><span id="intersectionCallCount"></span></label>
           <details id="reviewMarkedCalls" hidden><summary>Review marked calls · chronological</summary><div id="markedRows"></div></details>
           <button type="button" id="clearMarkedCalls" hidden>Clear marks</button>
           <button type="button" id="undoClearMarks" hidden>Undo clear marks</button>
@@ -493,6 +494,7 @@
           <dd class="budget-action"><button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-expanded="false" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dd>
           <dd id="usageSpendingShare" hidden></dd>
           <dd id="usageSpendingTrack" hidden><meter id="usageSpendingMeter" min="0" max="1" value="0" aria-label="Share of spending threshold"></meter></dd>
+          <dd id="usageRemaining" hidden></dd>
           <dd id="usageCostDetails" hidden></dd>
         </dl>
       </div>
@@ -536,7 +538,7 @@
           <span id="suggestionOrigin" hidden></span>
           <span id="suggestionCaption">Suggested first message</span>
           <span id="suggestionText"></span>
-          <span class="suggestion-key"><kbd>Tab</kbd></span>
+          <span class="suggestion-key"><span>Insert </span><kbd>Tab</kbd></span>
         </button>
         <button id="expandSuggestion" type="button" aria-controls="suggestionText" aria-expanded="false" aria-label="Expand suggestion" title="Expand suggestion" hidden>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
@@ -756,10 +758,10 @@
           <button id="queueWithImage" type="button" hidden>Queue follow-up with an image…</button>
           <button id="queueWithLines" type="button" hidden>Queue follow-up with selected lines…</button>
           <button id="attach" type="button">Attach files…</button>
-          <button id="attachSelection" type="button">Choose file and lines…</button>
-          <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
-          <small id="attachHighlightDetail">Select lines in a file first.</small>
           <button id="attachImage" type="button" aria-describedby="attachImageHint">Attach image</button>
+          <button id="attachSelection" type="button">Choose file and lines…</button>
+          <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" hidden disabled>Attach highlighted lines</button>
+          <small id="attachHighlightDetail" hidden></small>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
           <small id="attachImageHint">Paste images with <kbd>Ctrl+V</kbd><br>or drop files onto the message.</small>
         </div>
@@ -834,8 +836,10 @@
       <button type="button" data-starter="Find the tests for this project and explain how to run them.">
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-test"/></svg>Draft a test request
       </button>
+      <button id="welcomeCheck" type="button" title="Find documented test commands" hidden>
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-terminal"/></svg>Find test commands
+      </button>
     </div>
-    <button id="welcomeCheck" type="button" hidden>Find documented test commands</button>
   </div>
 </main>
 <dialog id="testGuide" aria-labelledby="testGuideTitle">
@@ -1093,7 +1097,9 @@
       </select>
       <small id="passageDestination"></small>
       <button id="passageAtEnd" class="side-small" type="button" hidden>Use end</button>
-      <label><input id="passageExact" type="checkbox"> Exact text</label>
+      <label class="preview-only" title="Show unstyled text without changing what is inserted"><input id="passageExact" type="checkbox"> Plain preview</label>
+    </div>
+    <div class="passage-options" role="group" aria-label="Content to insert">
       <label><input id="passageHeadings" type="checkbox" checked> Include headings</label>
       <label hidden><input id="passageDisambiguate" type="checkbox"> Add questions for repeated text</label>
       <label><input id="passageQuestions" type="checkbox"> Include questions</label>
@@ -1194,11 +1200,11 @@
   </div>
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
-      <span id="exchangePosition" role="status" hidden></span>
-      <small>All turns</small>
-      <button id="historyEarlier" type="button">Previous turn</button>
-      <button id="historyLater" type="button">Next turn</button>
+      <button id="historyEarlier" type="button" aria-label="Previous turn"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5 7 10l5 5"/></svg></button>
+      <span id="exchangeTurn" role="status"></span>
+      <button id="historyLater" type="button" aria-label="Next turn"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
       <small id="historyHitsLabel" hidden>Search hits</small>
+      <span id="exchangePosition" role="status" hidden></span>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
       <button id="returnGroup" type="button" hidden>Return to previous group</button>
@@ -1225,7 +1231,7 @@
       <button id="copyBoth" type="button" disabled>Copy Markdown</button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
       <div class="exchange-quotes">
-        <button id="exchangeQuotePrompt" type="button">Quote question</button>
+        <button id="exchangeQuotePrompt" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11h-1v3l-5-3H3z M6 7h8M6 10h5"/></svg><span>Quote prompt</span></button>
         <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
         <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
       </div>

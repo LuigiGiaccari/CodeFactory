@@ -55,6 +55,21 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     await tableLink.press("Enter");
     await details.getByRole("cell",{name:"17 °C"}).waitFor();
     assert.equal(await details.locator("tbody tr").count(),6);
+    const resize=([width,height])=>app.evaluate(({BrowserWindow},[w,h])=>{
+      const win=BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
+      const previous=win.getContentSize();
+      win.setContentSize(w,h);
+      return previous;
+    },[width,height]);
+    const original=await resize([832,640]);
+    await details.getByRole("button",{name:/Back to reply/}).waitFor();
+    assert.ok(await page.locator("main").evaluate(main=>main.inert));
+    await page.locator("#backToReply").click();
+    assert.equal(await tableLink.getAttribute("aria-expanded"),"false");
+    assert.ok(await tableLink.evaluate(el=>document.activeElement===el));
+    await resize(original);
+    await tableLink.press("Enter");
+    await details.getByRole("cell",{name:"17 °C"}).waitFor();
     assert.ok(await page.locator("#chat table").isHidden());
     if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"compact-conversation.png")});
@@ -81,9 +96,12 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     assert.equal(await preview.locator("article").count(),1,"A late image error leaves the current document intact");
     await open("Measurement data");
     assert.equal(await details.locator("pre").textContent(),measurements+"\n");
+    await details.getByRole("button",{name:"Copy JSON"}).waitFor();
+    assert.equal(await page.locator("#replyDetailTitle").evaluate(el=>document.activeElement===el),true);
+    assert.equal(await page.locator("#chat .reply-detail-link[aria-expanded=true]").count(),1);
     await page.locator("#showDetailInChat").click();
     await page.locator("#chat .code-block").getByRole("button",{name:"Copy code"}).waitFor();
-    await open("Show less");
+    await open("Collapse Measurement data");
     assert.ok(await page.locator("#chat .code-block").isHidden());
     await page.locator("#chat").press("Control+f");
     await page.locator("#transcriptQuery").fill("17 °C");

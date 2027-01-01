@@ -332,5 +332,15 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await region.getByRole("button",{name:"Copy for spreadsheet",exact:true}).click();
   await region.getByText("Copied",{exact:true}).waitFor();
   assert.equal(await readClipboard(),"Notes\tResult\tStatus\r\nPass\tPass\tReview\r\nReview\tFailed\tNeeds review\r\nFail\tPass\t0.01\r\nDec 23 10:30\t2026-12-24 03:10\tDec 23 21:00");
+  assert.equal(await region.locator("table").getAttribute("data-shared-date"),null);
+  const readings="| Time | Expected | Actual |\n| --- | --- | --- |\n| Dec 23 10:30 | 0.00 | 0.01 |\n| Dec 23 11:30 | 9.40 | 9.40 |";
+  await emit({type:"clear"},{type:"running"},{type:"delta",text:readings},{type:"finished"});
+  await region.locator("table[data-shared-date]").waitFor();
+  assert.equal(await region.locator("th").first().getAttribute("data-shared-date"),"Dec 23");
+  assert.deepEqual(await region.locator(".changed-digit").allTextContents(),["1"]);
+  await region.getByRole("button",{name:"Copy table",exact:true}).press("Space");
+  await region.getByRole("button",{name:"Copy for spreadsheet",exact:true}).click();
+  await region.getByText("Copied",{exact:true}).waitFor();
+  assert.equal(await readClipboard(),"Time\tExpected\tActual\r\nDec 23 10:30\t0.00\t0.01\r\nDec 23 11:30\t9.40\t9.40");
   console.log("Table copy preserved spreadsheet cells and original Markdown for each table by mouse and keyboard.");
 };

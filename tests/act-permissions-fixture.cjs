@@ -49,7 +49,7 @@ async function verify(frame, resume) {
   assert.equal(await web.isChecked(), false);
   await web.check();
   const segmented = await read.getAttribute("type") === "radio";
-  const full = dialog.getByLabel(segmented ? "Allow every action" : "Full Automatic",{exact:true});
+  const full = dialog.getByLabel(segmented ? "Set all to Auto" : "Full Automatic",{exact:true});
   if (segmented) {
     assert.equal(await dialog.locator("#permissionCount").innerText(),"Custom · 2 automatic · 4 ask");
     assert.equal(await dialog.getByRole("radiogroup").count(),6);

@@ -564,7 +564,10 @@ function modelPicker(by, post, onSelect, desktop) {
         pair.append(span("model-input", "In"), span("model-output", "Out"));
         heading.append(pair);
       }
-      by("modelColumns").replaceChildren(identity, heading, span("model-context", "Usable input tokens"));
+      const context=span("model-context","Usable context");
+      context.title="Usable input tokens after reply reserve";
+      context.append(" ",span("model-context-unit","tokens"));
+      by("modelColumns").replaceChildren(identity, heading, context);
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
@@ -727,9 +730,13 @@ function modelPicker(by, post, onSelect, desktop) {
     const compact=document.createElement("button"), resume=document.createElement("button"), note=document.createElement("small");
     compact.id="modelCollapse";resume.id="modelResumeQuery";note.id="modelFilterReason";
     resume.type=compact.type="button";
-    compact.textContent="Collapse filters";
+    compact.textContent="Filters";
+    compact.title="Collapse filters";
+    compact.setAttribute("aria-label",compact.title);
+    compact.setAttribute("aria-controls","modelLimits modelSample");
     compact.hidden=resume.hidden=note.hidden=true;
-    limits.before(compact,resume,note);
+    by("modelMatchCount").after(compact);
+    limits.before(resume,note);
     const toggle=()=>{compact.hidden=!limits.open && !samplePanel.open;};
     limits.addEventListener("toggle",toggle);samplePanel.addEventListener("toggle",toggle);
     compact.onclick=()=>{
@@ -886,7 +893,7 @@ function modelPicker(by, post, onSelect, desktop) {
     } : undefined;
     fitFilter.hidden = draftEstimate.hidden = !draft;
     if (replyEstimate) by("replyEstimateLabel").hidden=!draft;
-    draftEstimate.textContent = draft ? (desktop ? "This draft · ~" : "Estimated input for this draft: ") + draft.tokens.toLocaleString() + " tokens" : "";
+    draftEstimate.textContent = draft ? (desktop ? "Draft · ~" : "Estimated input for this draft: ") + draft.tokens.toLocaleString() + " tokens" : "";
     if (!draft && fitsOnly) {
       fitsOnly = false;
       updateFilters();

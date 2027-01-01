@@ -552,9 +552,12 @@
     // Highlight the original text node so matching part of a word never splits its accessible name.
     const text = label.toLowerCase();
     for (const term of terms) {
-      for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) {
-        if (/^(in|to|a|an|the|of|as|on|or|at|by)$/.test(term) &&
-            (/\w/.test(text[at-1] || "") || /\w/.test(text[at+term.length] || ""))) continue;
+      const word=/[\p{L}\p{N}_]/u;
+      const whole=at=>!word.test(text[at-1] || "") && !word.test(text[at+term.length] || "");
+      const matches=[];
+      for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) matches.push(at);
+      const wholeOnly=/^(?:in|to|a|an|the|of|as|on|or|at|by)$/.test(term) || matches.some(whole);
+      for (const at of wholeOnly ? matches.filter(whole) : matches) {
         const range = new Range();
         range.setStart(name.firstChild,at);
         range.setEnd(name.firstChild,at+term.length);
@@ -565,6 +568,8 @@
     const descriptions = [];
     const title=by("sessions").selectedOptions[0]?.textContent || "New chat";
     const scopeHint={
+      ...(terms.some(term=>!text.includes(term) && /^(?:file|files|filename|path)$/.test(term)) &&
+        {sideFindFile:"Find a file",sideFindText:"Search inside files"}),
       reviewCurrent:title+" · "+(currentChat().reviewed ? "Reviewed" : currentChat().reviewCurrent ? "Awaiting review" : "No result"),
       shareChat:title,chatLink:title,searchArchive:"Search message text and titles · All projects",
       ...(["pinCurrent","renameChat","deleteChat","troubleshoot","exportChat"].includes(requestedAction()) && {[requestedAction()]:"This chat · "+title}),

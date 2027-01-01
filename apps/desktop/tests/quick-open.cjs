@@ -106,6 +106,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
     assert.equal(await target.count(),94);
     assert.equal(await page.locator("#quickOpenPreviewText .quick-endpoint").getAttribute("data-line"),String(n));
     assert.equal(await page.locator("#quickOpenExtent").getAttribute("data-edge"),n===94 ? "end" : "start");
+    assert.equal(await page.locator("#quickOpenEndpoints button[aria-current]").innerText(),"L"+n);
     assert.ok(await page.locator("#quickOpenPreviewText .quick-endpoint").evaluate(line=>{
       const bounds=line.parentElement.getBoundingClientRect(), rect=line.getBoundingClientRect();
       return rect.top>=bounds.top && rect.bottom<=bounds.bottom;
@@ -141,9 +142,10 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await page.locator("#quickOpenPreviewStatus").filter({hasText:"Line 9000 is outside lines 1–8100"}).waitFor();
   await options.first().locator("strong small[data-unavailable]").waitFor({state:"attached"});
   assert.ok(await options.first().locator("strong small").isHidden());
-  assert.ok(await page.locator("#quickOpenFile").isHidden());
+  assert.ok(await page.locator("#quickOpenFile").isVisible());
   assert.equal(await page.locator("#quickOpenLast").innerText(),"Go to last line (8100)");
-  assert.match(await page.locator(".quick-open-action").innerText(),/Open without jump/);
+  assert.ok(await page.locator(".quick-open-action").isHidden());
+  assert.match(await page.locator("#quickOpenFile").innerText(),/Open without jump.*Enter/);
   assert.equal(await input.inputValue(),"examples/"+name+":9000");
   await page.locator("#quickOpenLast").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();

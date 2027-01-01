@@ -7,8 +7,6 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   back.onclick=changes.returnToTarget;
   includeHeaders.onchange=()=>refresh();
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
-  new MutationObserver(()=>count.toggleAttribute("data-position",/^\d+ of /.test(count.textContent)))
-    .observe(count,{childList:true});
   let groups=[], total=0, selected=-1, opener;
   let search, delay;
   const sensitive=by("projectDiffCase"), word=by("projectDiffWord"), retry=by("diffRetry");
@@ -109,7 +107,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       }
       if (line) {
         next.title="Next match · line "+line+" (Enter)";
-        destination.textContent=" · next L"+line;
+        const hint=document.createElement("span");
+        hint.textContent=" · next L"+line;
+        destination.append(hint);
       }
     }
     if (index<0 || restoring) return;
@@ -138,9 +138,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const sign=raw.hidden ? source?.matches(".diff-add") ? "+" : source?.matches(".diff-remove") ? "-" : " " :
       raw.textContent[raw.textContent.lastIndexOf("\n",range.startOffset)+1];
     const side=sign==="+"?"Added":sign==="-"?"Removed":"Context";
-    const where=document.createElement("span");
-    where.textContent=number ? side+" · line "+number : "Git heading";
-    destination.prepend(where);
+    // The compact layout hides spans for the optional next-line hint only.
+    destination.prepend(" · "+(number ? side+" L"+number : "Git heading"));
     changes.focusMatch(hunk,number);
   }
   // Match source text, including context when requested. Ignore Git metadata,

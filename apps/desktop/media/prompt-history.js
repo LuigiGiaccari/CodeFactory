@@ -355,10 +355,11 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       returnSelection=selected;
     }
     const turns=read().prompts;
+    by("exchangeTurn").textContent="Turn "+(item.number ?? turns.length-selected);
     for (const [button,index] of [[earlier,selected+1],[later,selected-1]]) {
       const turn=turns[index];
       button.disabled=!Number.isSafeInteger(turn?.messageIndex);
-      button.textContent=(button===earlier ? "Previous turn" : "Next turn")+(turn?.number ? " · #"+turn.number : "");
+      button.title=button.getAttribute("aria-label")+(turn?.number ? " · #"+turn.number : "");
       button.onclick=()=>{selected=index;showExchange();};
     }
     const rank=matchOrder.indexOf(selected);
@@ -392,7 +393,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     quoteSelection.onclick=null;
     copy.onclick=null;
     reply.replaceChildren();
-    by("historyHeading").textContent="Original exchange"+(item.number ? " · #"+item.number : "");
+    by("historyHeading").textContent="Original exchange";
     by("exchangePrompt").textContent=item.original;
     if (scope.value!=="replies" && query.value.trim()) {
       by("exchangePrompt").replaceChildren();
@@ -747,15 +748,20 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         slot.className="history-slot";
         caption.append(slot);
         appendSearchHighlights(caption,after,pattern);
+        const columns=document.createElement("div");
+        columns.className="history-columns";
+        const reference=document.createElement("span");
+        reference.textContent="Turn";
+        columns.append("Value",reference);
+        caption.append(columns);
         visible.splice(start,0,caption);
         for (let i=start;i<end;i++) {
           const word=document.createElement("strong"), row=rows[i];
           const value=values[i].slice(before.length,values[i].length-after.length);
           const snippet=row.lastElementChild, number=row.firstElementChild;
           row.dataset.difference=before.length;
-          number.textContent=number.textContent.replace(/^#/,"Turn ");
           row.title=values[i];
-          row.setAttribute("aria-label",number.textContent+" "+values[i]);
+          row.setAttribute("aria-label","Turn "+number.textContent.replace(/^#/,"")+" "+values[i]);
           snippet.replaceChildren();
           appendSearchHighlights(word,value,pattern);
           snippet.append(word);

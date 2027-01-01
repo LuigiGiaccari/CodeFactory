@@ -497,6 +497,7 @@ module.exports = async function verifyProjects(app,page,home) {
   console.log("The project + opened a second streaming chat. Stopping it and opening a standalone chat left the first request running.");
   const targetId = await saved.getAttribute("data-session-id");
   await saved.click({button:"right"});
+  if (await page.locator("#sideOpenAction").isVisible()) await page.locator("#sideOpenAction").click();
   const [detached] = await Promise.all([app.waitForEvent("window"),
     page.getByRole("menuitem",{name:"Open in new window",exact:true}).click()]);
   const detachedWindow = await app.browserWindow(detached);

@@ -21,6 +21,8 @@ module.exports = async function verifyAttachmentPalette(app,page,workspace) {
   await page.locator("#attachToggle").click();
   assert.ok(await page.getByRole("button",{name:"Choose file and lines…",exact:true}).isEnabled());
   assert.ok(await page.locator("#attachHighlighted").isDisabled());
+  assert.ok(await page.locator("#attachHighlighted").isHidden());
+  assert.ok(await page.locator("#attachHighlightDetail").isHidden());
   await page.keyboard.press("Escape");
 
   const source = "palette-excerpt.txt", image = "palette-picture.png";

@@ -151,7 +151,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     const openInTab = source?.closest("button")?.openInTab ||
       row?.querySelector('button[aria-keyshortcuts~="Control+Enter"]')?.openInTab;
     current = {...trigger.chatAction,point,openInTab};
-    const groupOpen=!!openInTab && innerHeight<620;
+    const groupOpen=!!openInTab && (innerHeight<680 || (point?.y ?? row?.getBoundingClientRect().top)>innerHeight-500);
     by("sideOpenAction").hidden = !groupOpen;
     by("sideTabAction").hidden = !openInTab || groupOpen;
     by("sideWindowAction").hidden = groupOpen;

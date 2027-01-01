@@ -467,8 +467,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         if (query) {
           results.push(hit);
         }
-        const selected=query ? reading?.index===hit.index && reading?.group===groupKey :
-          owner === project.id && chat.sessionId === sessionId && chat.folder === workspace;
+        const currentChat=owner === project.id && chat.sessionId === sessionId && chat.folder === workspace;
+        const selected=query && reading ? reading.index===hit.index && reading.group===groupKey : currentChat && !group;
         const button = row(chats,title,null,selected);
         if (activeSearch) {
           button.onclick=button.openInTab=()=>openHit(hit);
@@ -842,6 +842,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     project = items.find(item => item.id === (sourceProject || detail.dataset.projectId || message.projectId));
     workspace = project?.id===message.projectId ? message.workspace : project?.lastFolder;
     by("projectEmpty").hidden = items.length > 0;
+    by("projectEmpty").onclick=()=>by("newProject").click();
     if (previousId !== project?.id) missing.clear();
     if (!detail.hidden) {
       if (!project) closeDetail();
