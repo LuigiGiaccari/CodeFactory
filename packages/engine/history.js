@@ -621,6 +621,11 @@ export async function packJournal(home,workspace,record,previous = {}) {
     for (let i=start;i<entries.length;i++) {
       size += Buffer.byteLength(JSON.stringify(entries[i]));
       if (i - start + 1 < recordsPerPart && size < bytesPerPart) continue;
+      // Metering saves a failed completion before routing records its fallback.
+      // Keep that last row durable in the manifest until the next call or turn
+      // completion. Sealing it now would freeze an incomplete failure record.
+      if (key==="ledger" && record.outcome==="in_progress" && i===entries.length-1 &&
+          entries[i].kind==="completion" && entries[i].failure && !entries[i].failure.fallbackDecision) break;
       const rows = entries.slice(start,i+1);
       const part = await storePart(home,workspace,rows);
       if (key === "ledger") {
