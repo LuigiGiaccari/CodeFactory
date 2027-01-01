@@ -423,7 +423,8 @@
   background:color-mix(in srgb,var(--text) 3%,transparent); font-variant-numeric:tabular-nums;
 }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td code { color:var(--text); background:transparent }
-#chat .reply-file {
+#chat [data-folded-detail] { display:none !important }
+#chat .reply-file, #replyDetailBody .reply-file {
   display: inline;
   padding: 0;
   border: 0;
@@ -443,9 +444,14 @@
 #chat .turn-body :not(pre) > code:has(.reply-file) {
   background: transparent;
 }
-#chat .reply-file:hover {
+:is(#chat,#replyDetailBody) .reply-file:hover {
   text-decoration-thickness: 2px;
 }
+#chat .reply-file.reply-detail-link {
+  display:flex; align-items:baseline; gap:.4em; max-width:100%;
+  margin-block:.3em; font-weight:500;
+}
+#chat .reply-detail-link .ui-icon { flex:none; width:1em; height:1em; align-self:center }
 #chat .code-block {
   max-width: 100%;
   overflow: hidden;
@@ -519,7 +525,7 @@
 #chat .short-reply .reply-actions { grid-column:3; grid-row:1; justify-content:end; min-width:0; overflow-wrap:anywhere }
 #chat .short-reply .turn-body { grid-column:2; grid-row:1 }
 /* Share the reading edge while leaving room for wider data and narrow screens. */
-#chat .chat-turn[data-role=assistant]:not(.short-reply) > .turn-body.reply-markdown > :is(p,ol,ul,h3,h4,h5,h6,blockquote) {
+#chat .chat-turn[data-role=assistant]:not(.short-reply) > .turn-body.reply-markdown > :is(p,ol,ul,h3,h4,h5,h6,blockquote,.reply-detail-link) {
   margin-inline-start:calc(15px + .55rem);
 }
 @container (max-width:32rem) {

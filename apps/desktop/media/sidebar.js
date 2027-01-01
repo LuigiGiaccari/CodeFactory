@@ -51,7 +51,7 @@
       applyPlacement(event.target.value);
     };
   }
-  const panes = {diffs:by("projectDiffPane"), linkedFile:by("linkedFilePane"), files:views.files[1], browser:views.browser[1]};
+  const panes = {diffs:by("projectDiffPane"), linkedFile:by("linkedFilePane"), replyDetail:by("replyDetailPane"), files:views.files[1], browser:views.browser[1]};
   const backToDiff=by("backToDiff");
   const projectDiffs = createProjectDiffs(by, api.files, errorText,(path,line,source,endLine,column,endColumn)=>{
     closeProjectTool();
@@ -555,6 +555,28 @@
     },text=>api.copyText(text),()=>JSON.stringify([workspaceKey,conversationKey]),
     (files,page,done)=>fileComparison.fromSearch(files,page,done));
   let linkRequest = 0;
+  const detailBody = by("replyDetailBody");
+  let detailOrigin;
+  by("chat").addEventListener("open-reply-detail", event => {
+    setProjectTool("replyDetail");
+    detailOrigin = event.target;
+    by("replyDetailTitle").textContent = event.detail.title;
+    detailBody.replaceChildren();
+    event.detail.render(detailBody);
+    updateLayout();
+    detailBody.scrollTop = 0;
+    detailBody.focus({preventScroll:true});
+  });
+  // Links inside a reply's reading view use the originating chat's normal handlers.
+  for (const type of ["open-chat-file","open-chat-link","open-chat-citation"])
+    detailBody.addEventListener(type, event => {
+      if (detailOrigin?.isConnected) detailOrigin.dispatchEvent(new CustomEvent(type,{bubbles:true,detail:event.detail}));
+    });
+  by("showDetailInChat").onclick = () => {
+    const origin = detailOrigin;
+    closeProjectTool(true);
+    origin?.dispatchEvent(new Event("reveal-reply-detail"));
+  };
   by("chat").addEventListener("open-chat-file",async event => {
     const request = ++linkRequest;
     const key = workspaceKey;
@@ -713,6 +735,10 @@
       by("linkedFileText").replaceChildren();
       by("linkedFilePath").textContent = "";
     }
+    if (projectTool === "replyDetail" && name !== "replyDetail") {
+      detailBody.replaceChildren();
+      detailOrigin = undefined;
+    }
     if (projectTool === "files" || projectTool === "browser") {
       by("workspaceSidebar").moveBefore(panes[projectTool], by("sideSettingsSlot"));
     }
@@ -725,6 +751,7 @@
     drawer.hidden = !name;
     panes.diffs.hidden = name !== "diffs";
     panes.linkedFile.hidden = name !== "linkedFile";
+    panes.replyDetail.hidden = name !== "replyDetail";
     if (name) {
       if (view === "files" || view === "browser") view = "conversations";
       if (narrow.matches) expanded = false;
@@ -764,10 +791,10 @@
       }
       return;
     }
-    const trigger = railButtons[projectTool];
+    const trigger = projectTool === "replyDetail" ? detailOrigin : railButtons[projectTool];
     setProjectTool(undefined);
     updateLayout();
-    if (restoreFocus) (trigger && !trigger.hidden ? trigger : by("prompt")).focus();
+    if (restoreFocus) (trigger?.isConnected && !trigger.hidden ? trigger : by("prompt")).focus();
   }
   for (const [tool, button] of Object.entries(railButtons)) {
     button.onclick = () => {
@@ -6183,7 +6210,7 @@
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       ++linkRequest;
-      if (projectTool === "linkedFile") closeProjectTool();
+      if (projectTool === "linkedFile" || projectTool === "replyDetail") closeProjectTool();
       fileComparison.close();
       workspaceKey = m.workspaceKey;
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
@@ -6230,7 +6257,7 @@
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
       ++linkRequest;
-      if (projectTool === "linkedFile") closeProjectTool();
+      if (projectTool === "linkedFile" || projectTool === "replyDetail") closeProjectTool();
       if (m.type==="clear") {
         draftFiles=draftSources=draftItems=[];
         markEditedRows();

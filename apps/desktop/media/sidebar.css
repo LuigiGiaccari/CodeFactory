@@ -2636,6 +2636,10 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectToolDrawer .side-pane { padding:12px }
 #linkedFilePath { overflow-wrap:anywhere }
+#replyDetailBody { flex:1; min-height:0; overflow:auto; overflow-wrap:anywhere }
+#replyDetailTitle { overflow-wrap:anywhere }
+#replyDetailBody .reply-detail-data { margin:0; overflow:auto; font: .875rem/1.5 var(--mono) }
+#showDetailInChat { align-self:flex-start }
 .document-preview:not([hidden]) {
   display:flex; flex:1 1 12rem; flex-direction:column; align-self:stretch;
   min-width:0; min-height:6rem; overflow:auto; overflow-wrap:anywhere;

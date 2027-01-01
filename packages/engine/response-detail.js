@@ -4,7 +4,7 @@ import { readJson, updateFile } from "./private-json.js";
 
 const instructions = new Map([
   ["default",""],
-  ["compact","Answer concisely. For a small fix use a short paragraph describing the result and verification. For a larger investigation or PR, group the findings, checks and outstanding issues when that helps. During tool use, give a brief public progress update when a finding changes the next step. Skip routine narration and recaps. Give more detail when requested."],
+  ["compact","Answer concisely. Lead with the outcome, the most important evidence and any remaining blocker. For a small fix, one short paragraph can cover the change and verification. For a larger investigation, link directly to available reports, measurements and HTML pages with descriptive Markdown labels. Use only known paths or URLs. If the evidence exists only in the reply, put supporting tables or structured data after the summary under a descriptive heading. During tool use, give a brief public progress update when a finding changes the next step. Skip routine narration and recaps. Follow the user's requested detail and output format."],
   ["detailed","Give a detailed answer with relevant context, evidence, and examples when they help."],
 ]);
 
