@@ -1,5 +1,6 @@
 import { completionOptions } from "./classify.js";
 import { excerpt } from "./continuity.js";
+import { parseModelAssignments } from "./model-assignments.js";
 import { resolveSelection, selectRoute } from "./router.js";
 import { subagentFamilies } from "./subagent-routing.js";
 
@@ -38,6 +39,11 @@ export function requireModel(config, name, shorthand = false) {
   const id = namedModel(config,name.trim(),shorthand);
   if (!id) throw Error("Unknown model. Choose a concrete model from the catalog.");
   return id;
+}
+
+export function modelRecipient(config,name) {
+  try { return Boolean(requireModel(config,name,true)); }
+  catch (error) { return /ambiguous/i.test(error.message); }
 }
 
 // A provider-chosen tool argument can't authorize changing a pin or spending
@@ -87,10 +93,13 @@ export function turnModel(config, prompt = "") {
     try { model=namedModel(config,match[1]); }
     catch (error) { error.modelDirectiveRange=match.indices[1]; throw error; }
     if (!model) return;
-    // Keep multi-model instructions intact for the coordinator and its
-    // consult_model calls, e.g. "Use A to review and ask B to summarize".
+    // Let the batch planner validate every recipient before sending the
+    // first task. A single Use directive otherwise consumes the entire draft.
+    const batch = parseModelAssignments(prompt);
+    // "Use A to write a note and send it to the design chat" still pins A.
+    if (batch?.items.slice(1).some(item=>item.explicit || !item.delivery || modelRecipient(config,item.model))) return;
+    // Leave mixed instructions for the coordinator, e.g. "then consult B".
     const rest = prompt.slice(match[0].length);
-    if (/(?:\b(?:and|then)|[,;])\s+(?:ask|consult|use)\s+[^\r\n]+?\s+to\s/i.test(rest)) return;
     if (/\b(?:and|then|use|using|ask|consult|via|with|delegate)\b/i.test(rest) &&
       config.models.some(entry => entry.id !== model && assignedInDraft(config,rest,entry.id))) return;
     return {model,prefix:match[0].length,range:match.indices[1]};

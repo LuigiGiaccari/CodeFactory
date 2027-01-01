@@ -77,6 +77,39 @@ test("inline assignments to different models keep each worker's task separate",a
   assert.equal(calls.length,3);
 });
 
+test("a leading Use assignment does not absorb a second model's message",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  for (const suffix of [" and say hello to three/worker.",", and send hello to three/worker.",
+    " and then relay hello to three/worker.","\n- say hello to three/worker.",
+    ' and say "hello" to three/worker.']) {
+    const prompt = "Use reviewer to describe TCP"+suffix;
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker","three/worker","one/lead"],prompt);
+    assert.deepEqual(calls.slice(before,before+2).map(call=>call.messages.at(-1).content),["describe TCP","hello"],prompt);
+  }
+  for (const task of ["write a note and send it to the design chat.",'explain "stay and say hello to three/worker".']) {
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt:"Use reviewer to "+task});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker"]);
+    assert.equal(calls.at(-1).messages.at(-1).content,task);
+  }
+  const before = calls.length;
+  const prompt = "Use reviewer to describe TCP\nAsk missing to explain UDP.";
+  const clarification = await engine.run({workspace,model:"auto",prompt});
+  assert.match(clarification.text,/Which model.*missing/);
+  assert.equal(calls.length,before);
+});
+
+test("dispatch ignores commands inside quoted messages and preserves contractions",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  const prompt = 'Use reviewer to explain what\'s new and say "wait and ask missing to review" to three/worker.';
+  await engine.run({workspace,model:"auto",prompt});
+  assert.deepEqual(calls.map(call=>call.model),["two/worker","three/worker","one/lead"]);
+  assert.deepEqual(calls.slice(0,2).map(call=>call.messages.at(-1).content),
+    ["explain what's new","wait and ask missing to review"]);
+});
+
 test("the consultation tool sends an isolated, metered request on the requested or routed worker",async t => {
   const toolArgs = [{task:"Check A.",model:"three/worker"},{task:"Check B."},
     {task:"Check C.",model:"missing"},{task:"Check D.",model:"reviewer"}];
