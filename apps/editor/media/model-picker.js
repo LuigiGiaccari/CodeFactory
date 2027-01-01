@@ -62,6 +62,58 @@ function modelPicker(by, post, onSelect, desktop) {
       return {currency,amount:draft.tokens*inputPerMillion/1e6};
   }
   let sampleOnly=false, sample, resumeSampleSort=false;
+  let samplePending=false, previousSample;
+  function sampleAdvice(models) {
+    const tools=by("sampleTools");
+    if(!tools) return;
+    tools.replaceChildren();
+    by("sampleCompare").hidden=true;
+    if(!sample || imageChoices) return;
+    const button=(label,fn)=>{
+      const action=document.createElement("button");
+      action.type="button";
+      action.textContent=label;
+      action.onclick=fn;
+      tools.append(action);
+    };
+    const best=Math.max(0,...models.filter(m=>inputLimit(m)>=sample.input && inputLimit(m)!==null).map(m=>m.maxOutputTokens || 0));
+    if(best && best<sample.output) button("Try "+best.toLocaleString()+" reply tokens · largest verified fit",()=>{
+      previousSample=sample;
+      by("sampleOutput").value=String(best);
+      render();
+    });
+    if(previousSample) button("Undo sample adjustment",()=>{
+      by("sampleInput").value=String(previousSample.input);
+      by("sampleOutput").value=String(previousSample.output);
+      previousSample=undefined;
+      render();
+    });
+    const priced=models.filter(m=>sampleEstimate(m).group===0);
+    if(!priced.length) tools.append(" No cost ranking available. No verified fit has known rates.");
+    if(priced.length<2) return;
+    const first=by("sampleFirst"), second=by("sampleSecond"), count=by("sampleCount");
+    const estimate=id=>sampleEstimate(priced.find(m=>m.id===id));
+    const refresh=()=>{
+      const a=estimate(first.value), b=estimate(second.value), n=count.valueAsNumber;
+      const currency=a.currency || b.currency;
+      const fmt=x=>(currency || "Free")+" "+x.toLocaleString(undefined,{maximumSignificantDigits:6});
+      const delta=b.amount-a.amount;
+      by("sampleDifference").textContent=first.value===second.value ? "Choose two different models." :
+        a.currency && b.currency && a.currency!==b.currency ? "Choose two models in one currency. No conversion applied." :
+        !count.value || !count.validity.valid ? "Enter 1 to 1,000,000 whole requests." :
+        fmt(a.amount)+" vs "+fmt(b.amount)+" · second costs "+fmt(Math.abs(delta))+(delta<0?" less":" more")+
+        " per request · "+fmt(Math.abs(delta)*n)+" difference for "+n.toLocaleString()+" identical requests. Standard input and output rates, no cache charges.";
+    };
+    for(const [index,field] of [first,second].entries()) {
+      const current=field.value;
+      field.replaceChildren(...priced.map(m=>new Option(m.displayName || m.id,m.id)));
+      field.value=priced.some(m=>m.id===current) ? current : priced[index].id;
+      field.onchange=refresh;
+    }
+    count.oninput=refresh;
+    refresh();
+    by("sampleCompare").hidden=false;
+  }
   function sampleEstimate(model) {
     if (!sample) return;
     const {input,output}=sample, limit=inputLimit(model), max=model.maxOutputTokens;
@@ -85,14 +137,18 @@ function modelPicker(by, post, onSelect, desktop) {
       if (!field.validity.valid) invalid.push(label);
     }
     const active=input.value || output.value || invalid.length;
-    sample=!invalid.length && input.value && output.value?{input:input.valueAsNumber,output:output.valueAsNumber}:undefined;
+    const next=!invalid.length && input.value && output.value?{input:input.valueAsNumber,output:output.valueAsNumber}:undefined;
+    samplePending=!!sample && !next && !imageChoices;
+    if(!samplePending) sample=next;
+    list.inert=samplePending;
     by("sampleStatus").textContent=invalid.length?invalid.join(" and ")+" tokens must be whole numbers from 0 to 1,000,000,000.":
       active && !sample ? "Enter the "+(input.value ? "sample reply" : "input")+" length to estimate the sample cost." :
       "Enter both lengths to estimate standard rates without cache charges.";
-    const summary=invalid.length ? "Check values" : sample ?
+    if(samplePending) by("sampleStatus").textContent+=" Pending · last valid results are paused. Complete both fields or Reset.";
+    const summary=invalid.length || samplePending ? "Check values" : sample ?
       sample.input.toLocaleString()+" in · "+sample.output.toLocaleString()+" out" : active ? "Incomplete" : "";
     by("modelSampleHeading").textContent=summary && !by("modelSample").open ? "Sample cost · "+summary : "Sample cost";
-    by("resetSample").hidden=imageChoices || !active;
+    by("resetSample").hidden=imageChoices || (!active && !samplePending);
     by("modelSampleFilter").hidden=!sample && !sampleOnly;
     by("modelSampleFilter").textContent=sample?"Fits sample":"Fits sample (paused)";
     for (const option of sort.options) option.disabled=option.value==="sample"?!sample:!!option.value && !draft;
@@ -173,6 +229,7 @@ function modelPicker(by, post, onSelect, desktop) {
   }
 
   function choose(id) {
+    if(samplePending && id) return;
     trigger.value = id;
     route = undefined;
     showSelection();
@@ -394,6 +451,10 @@ function modelPicker(by, post, onSelect, desktop) {
       by("modelLimitHeading").textContent=limited ?
         "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";
       updateSample();
+      if(by("sampleTools")) {
+        by("sampleTools").hidden=samplePending;
+        if(samplePending) {by("sampleCompare").hidden=true;return;}
+      }
       minInput?.setAttribute("aria-invalid",String(Number.isNaN(min)));
       minReply?.setAttribute("aria-invalid",String(Number.isNaN(max)));
       by("modelLimitStatus").textContent=invalidLimit ? "Use 64,000 or 64K. Showing the last valid limits." :
@@ -483,6 +544,38 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
+    if(desktop && by("sampleTools")) {
+      sampleAdvice(matches.filter(m=>(price==="all" || m.priceTier===price) && (!favoritesOnly || ranks.has(m.id)) && (!fitsOnly || fits(m)) && (!replyOnly || supportsReply(m))));
+      if(sample && sort.value==="sample") {
+        let group;
+        rows.forEach((row,index)=>{
+          const type=sampleEstimate(visible[index]).group;
+          if(type!==group) row.querySelector(".model-name")?.prepend(span("model-rate-group",["Priced fits","Price unknown","Limits unknown","Does not fit"][type]));
+          group=type;
+        });
+      }
+      by("namedLimits")?.remove?.();
+      if(!visible.length && query && named.length===1 && limited && !invalidLimit && !imageChoices) {
+        const model=named[0], input=inputLimit(model), reply=model.maxOutputTokens;
+        const short=[];
+        if(minimum && (input??0)<minimum) short.push(input==null?"input unknown":"input "+input.toLocaleString()+" · "+(minimum-input).toLocaleString()+" short");
+        if(output && (reply??0)<output) short.push(!reply?"reply unknown":"reply "+reply.toLocaleString()+" · "+(output-reply).toLocaleString()+" short");
+        if(short.length) {
+          const note=document.createElement("div"), adjust=document.createElement("button");
+          note.id="namedLimits";
+          note.textContent=(model.displayName||model.id)+" · "+short.join(" · ")+" ";
+          adjust.textContent="Relax these limits";
+          adjust.type="button";
+          adjust.onclick=()=>{
+            if(minimum>(input??0)) minInput.value=input || "";
+            if(output>(reply??0)) minReply.value=reply || "";
+            render();
+          };
+          note.append(adjust);
+          by("modelEmpty").after(note);
+        }
+      }
+    }
     const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly) + Number(sampleOnly) + Number(limited);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
     if (desktop && !imageChoices && route?.shortfall) {
@@ -662,9 +755,10 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelSample").ontoggle=updateSample;
     by("resetSample").onclick=()=>{
       by("sampleInput").value=by("sampleOutput").value="";
+      previousSample=sample=undefined;
       resumeSampleSort=sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();
     };
-    by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
+    by("sampleInput").oninput=by("sampleOutput").oninput=()=>{previousSample=undefined;render();};
     by("modelKeys").textContent="Tab to a model for limits · ↑ ↓ browse · Enter selects · Esc closes";
   }
   dialog.onkeydown = event => {
@@ -674,6 +768,7 @@ function modelPicker(by, post, onSelect, desktop) {
       closePicker();
       return;
     }
+    if(samplePending) return;
     if (desktop && event.key==="ArrowDown" && filters.contains(event.target) && event.target.closest("button[data-filter]")) {
       event.preventDefault();
       list.querySelector(".model-choice")?.focus();

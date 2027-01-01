@@ -3,6 +3,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const scope=by("projectDiffFindScope");
   const searchRange=by("projectDiffFindRange"), files=by("projectDiffFindFiles"), skipped=by("projectDiffSkipped");
   const destination=by("projectDiffDestination");
+  const headers=by("diffHeaders"), includeHeaders=headers.querySelector("input"), back=by("diffRestoreTarget");
+  back.onclick=changes.returnToTarget;
+  includeHeaders.onchange=()=>refresh();
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
   new MutationObserver(()=>count.toggleAttribute("data-position",/^\d+ of /.test(count.textContent)))
     .observe(count,{childList:true});
@@ -30,6 +33,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       previous.disabled=next.disabled=total<2;
     }
     destination.textContent="";
+    back.hidden=!changes.requested() || !total || index<0;
     next.title="Next match (Enter)";
     if (!search && total>1) {
       const following=(index+1)%total;
@@ -71,6 +75,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       const prefix=raw.textContent.slice(hunks[hunk].range.startOffset,range.startOffset).split("\n");
       number=hunks[hunk].reviewLines[prefix.length-1];
     }
+    const sign=raw.hidden ? source?.matches(".diff-add") ? "+" : source?.matches(".diff-remove") ? "-" : " " :
+      raw.textContent[raw.textContent.lastIndexOf("\n",range.startOffset)+1];
+    const side=sign==="+"?"Added":sign==="-"?"Removed":"Context";
+    destination.prepend(number ? side+" · line "+number : "Git heading");
     changes.focusMatch(hunk,number);
   }
   // Match source text, including context when requested. Ignore Git metadata,
@@ -91,11 +99,15 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   }
   function matches(pattern) {
     const all=scope.value==="all", added=scope.value!=="removed", removed=scope.value!=="added";
-    const exact=searchRange.value==="columns";
+    const positions=searchRange.value==="positions" ? changes.positions() : [];
+    const exact=searchRange.value==="columns" || !!positions.length;
     const requested=(searchRange.value==="requested" || exact) && changes.requested();
-    const inside=(n,offset)=>!exact || (n!==requested.first || offset>=Number(requested.column)-1) &&
+    const inside=(n,offset)=>positions.length ? positions.some(target=>
+      n>=target.first && n<=target.last && (n!==target.first || offset>=Number(target.column)-1) &&
+      (n!==target.last || offset+query.value.length<=Number(target.endColumn || target.column))) :
+      !exact || (n!==requested.first || offset>=Number(requested.column)-1) &&
       (n!==requested.last || offset+query.value.length<=Number(requested.endColumn || requested.column));
-    const accepts=n=>!requested || (requested.lines ? requested.lines.includes(n) : n>=requested.first && n<=requested.last);
+    const accepts=n=>!!positions.length || !requested || (requested.lines ? requested.lines.includes(n) : n>=requested.first && n<=requested.last);
     if (raw.hidden) {
       const rows=renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)");
       if (requested) return rows.filter(group=>{
@@ -113,7 +125,14 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       const text=raw.textContent, offsets=codeOffsets(text,pattern);
       return offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
     }
-    if (all && !requested) return renderedTextMatches(raw,pattern,"pre");
+    if (all && !requested) {
+      const text=raw.textContent, offsets=codeOffsets(text,pattern);
+      const full=renderedTextMatches(raw,pattern,"pre");
+      const extra=full.reduce((n,group)=>n+group.offsets.length,0)-offsets.length;
+      headers.hidden=extra<=0;
+      headers.querySelector("span").textContent=extra+" Git heading "+(extra===1?"hit":"hits");
+      return includeHeaders.checked ? full : offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
+    }
     // Use the parsed hunks so +++ and --- file headers never count as edits.
     // Keep offsets in the original raw text, including any CRLF line endings.
     const text=raw.textContent, offsets=[];
@@ -133,6 +152,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const requested=changes.requested();
     const option=searchRange.querySelector('[value="requested"]');
     option.disabled=!requested;
+    headers.hidden=true;
+    const multiple=changes.positions().length>1;
+    searchRange.querySelector('[value="positions"]').disabled=!multiple;
+    if (!multiple && searchRange.value==="positions") searchRange.value="current";
     searchRange.querySelector('[value="columns"]').disabled=!requested?.column;
     if (searchRange.value==="columns" && !requested?.column) searchRange.value=requested?"requested":"current";
     if (!requested && searchRange.value==="requested") searchRange.value="current";
@@ -149,7 +172,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     }
     const breakdown=by("diffSideSummary");
     breakdown.textContent="";
-    if (["requested","columns"].includes(searchRange.value) && total) {
+    if (["requested","columns","positions"].includes(searchRange.value) && total) {
       let added=0,removed=0;
       for (const {block,offsets} of groups) {
         if (block===raw) {
@@ -256,7 +279,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const range=searchRange.selectedOptions[0].text, side=scope.selectedOptions[0].text;
     const full=document.createElement("span"), short=document.createElement("span");
     full.textContent=[range,scope.value==="all" ? "Both sides" : side].join(" · ");
-    short.textContent=[{current:"File",requested:"Lines",columns:"Columns",all:"All files"}[searchRange.value],
+    short.textContent=[{current:"File",requested:"Lines",columns:"Columns",positions:"Positions",all:"All files"}[searchRange.value],
       {all:"Both",changes:"Changes",added:"Added",removed:"Removed"}[scope.value]].join(" · ");
     options.replaceChildren(full,short);
     options.title=range+" · "+side;

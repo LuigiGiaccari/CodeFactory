@@ -66,7 +66,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   const dirty = () => originalForm !== undefined && originalForm !== formState();
   const renameWarning="Enter the value again to rename a saved variable.";
-  const removedVariables=new Map();
+  let originalSources=new Map();
+  function configuredSources(server) {
+    const sources=new Map();
+    for(const source of ["env","envFrom"]) for(const name of Object.keys(server?.[source] || {}))
+      sources.set(variableName({value:name}),{source,name});
+    return sources;
+  }
   function showDirty() {
     if (desktop) {
       let missing=false;
@@ -156,7 +162,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     args.replaceChildren();
     env.replaceChildren();
     by("mcpRemoved")?.replaceChildren();
-    removedVariables.clear();
+    originalSources.clear();
     editingName = undefined;
   }
   function clearTest() {
@@ -359,7 +365,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   function addVariable(name = "", source = "envFrom", reference = "") {
     const row = document.createElement("div"), key = input("Variable name", name);
     const kind = document.createElement("select"), value = input("Value", "");
-    const storedLiteral = source === "env";
+    const storedLiteral = source === "env", originalReference=reference;
     row.className = "mcp-env-row";
     key.required = true;
     key.pattern = "[A-Za-z_][A-Za-z0-9_]*";
@@ -374,6 +380,8 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       value.value = literal ? "" : reference;
       value.setAttribute("aria-label",literal ? "Value" : "Host variable name");
       value.placeholder = literal ? (storedLiteral ? "Keep saved value" : "Value") : "Host variable name";
+      if(!literal) value.placeholder="e.g. HARBOR_TOKEN";
+      if(value.parentElement) value.parentElement.firstChild.textContent=literal ? "Value" : "Host variable name";
       value.required = !literal;
     }
     updateValue();
@@ -389,7 +397,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     };
     for (const [caption, control] of [["Variable name",key],["Value source",kind],["Value",value]]) {
       const label = document.createElement("label");
-      label.textContent = caption;
+      label.textContent = control===value && source==="envFrom" ? "Host variable name" : caption;
       label.append(control);
       row.append(label);
     }
@@ -411,12 +419,34 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       const next=row.nextElementSibling;
       row.remove();
       if(desktop && name && by("mcpRemoved")) {
-        const undo=button("Removed "+name+" · Undo",()=>{
+        const slot=document.createElement("span");
+        by("mcpRemoved").append(slot);
+        const description=kind=>kind==="env" ? "literal value" : "host reference";
+        const find=()=>[...env.children].find(r=>variableName(variableFields(r)[0])===variableName({value:name}));
+        const restore=()=>{
+          key.value=name;
+          if(source==="env") value.value="";
+          kind.value=source;
+          value.type=storedLiteral ? "password" : "text";
+          value.value=storedLiteral ? "" : originalReference;
+          value.required=!storedLiteral;
+          value.placeholder=storedLiteral ? "Keep saved value" : "e.g. HARBOR_TOKEN";
+          value.parentElement.firstChild.textContent=storedLiteral ? "Value" : "Host variable name";
+          value.setAttribute("aria-label",value.parentElement.firstChild.textContent);
           if(next?.parentNode===env) next.before(row); else env.append(row);
-          removedVariables.delete(row);undo.remove();markDuplicateNames();showDirty();key.focus();
-        },"Restore variable "+name);
-        removedVariables.set(row,name);
-        by("mcpRemoved").append(undo);
+          slot.remove();markDuplicateNames();showDirty();key.focus();
+        };
+        slot.append(button("Removed "+name+" · Undo",()=>{
+          const replacement=find();
+          if(!replacement) return restore();
+          const type=variableFields(replacement)[1].value;
+          slot.replaceChildren(name+" · "+description(type)+" replaces "+description(source)+". ",
+            button("Keep replacement",()=>{slot.remove();variableFields(replacement)[0].focus();}),
+            button("Restore original source",()=>{
+              if(find()!==replacement) {slot.textContent="The replacement changed. ";slot.append(button("Undo removal",()=>{if(!find()) restore();}));return;}
+              replacement.remove();restore();
+            }));
+        },"Restore variable "+name));
       }
       markDuplicateNames();showDirty();by("mcpAddEnv").focus();
     }, "Remove variable"));
@@ -734,6 +764,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     clearTest();
     clearDraft();
     editingName = server?.name;
+    originalSources=configuredSources(server);
     by("mcpEditHeading").textContent = server ? "Edit server" : "Add server";
     by("mcpName").value = server?.name ?? "";
     acceptedCommand=program.value=server?.command ?? "";
@@ -860,13 +891,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       revision = message.revision;
       servers = message.servers;
       setBusy(false);
-      const removed=[...removedVariables.values()];
+      const beforeSave=originalSources;
+      originalSources=new Map();
       displayList(focusName);
       const saved=desktop && write && servers.find(server=>server.name===focusName);
       status.textContent = saved ? "Saved "+saved.name+(saved.enabled ?
         " · Enabled for the next Act turn." : " · Disabled. Enable this server to use it in Act.") :
         write ? "Saved. Changes apply to the next Act turn." : "";
-      if (saved && removed.length) status.textContent+=" Removed variables · "+removed.join(", ");
+      if(saved) {
+        const afterSave=configuredSources(saved), removed=[],replaced=[];
+        for(const [key,{source,name}] of beforeSave) {
+          const current=afterSave.get(key);
+          if(!current) removed.push(name);
+          else if(current.source!==source) replaced.push(current.name+" ("+(current.source==="env"?"literal value":"host reference")+")");
+        }
+        if(removed.length) status.textContent+=" Removed variables · "+removed.join(", ");
+        if(replaced.length) status.textContent+=" Replaced sources · "+replaced.join(", ");
+      }
       if (write) estimateDraft();
     } else {
       status.textContent = message.message || "The profile changed. Reload the server list.";

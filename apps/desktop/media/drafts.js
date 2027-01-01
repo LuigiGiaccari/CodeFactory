@@ -617,7 +617,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
     panel.append(details);
   }
-  function compareDrafts({key,title,main,versions},first=localDraft(key),other=main) {
+  function sourceVersion(copy) {
+    return JSON.stringify([copy.edited,copy.revision,copy.text?.length,(copy.files || []).map(file=>file.id)]);
+  }
+  function compareDrafts({key,title,main,versions,revised=[]},first=localDraft(key),other=main) {
     by("editCompare").hidden=!versions;
     if (versions) {
       const left=by("leftVersion"),right=by("rightVersion");
@@ -664,13 +667,18 @@ function createDraftBrowser(by,api,storage,showComposer) {
           span.classList.add("line-gap");
           if (hasLine) span.classList.add("after-line");
           span.setAttribute("aria-label","Missing line");
-        } else if (first.label && value) {
+        } else if (pair[1-side]===undefined) {
+          span.classList.add("extra-line");
+        } else if (value) {
           // A turn is often a single paragraph. Mark just the changed words
           // when a shared prompt has been extended or shortened.
           const peer=pair[1-side] || "";
           let start=0,end=0;
           while (value[start]===peer[start] && start<Math.min(value.length,peer.length)) start++;
           while (end<Math.min(value.length,peer.length)-start && value.at(-1-end)===peer.at(-1-end)) end++;
+          const word=char=>/[\p{L}\p{M}\p{N}_]/u.test(char || "");
+          while (start && word(value[start]) && word(value[start-1])) start--;
+          while (end && word(value.at(-end)) && word(value.at(-end-1))) end--;
           const diff=text(side ? "ins" : "del",value.slice(start,value.length-end));
           span.replaceChildren(value.slice(0,start),diff,value.slice(value.length-end));
           span.classList.add("changed-words");
@@ -692,7 +700,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         try {await api.copyText(selection);hint.textContent="Copied "+selection.length+" characters. Paste into either draft.";}
         catch {hint.textContent="Select text and copy it manually.";}
       };
-      section.append(text("strong",copy.label ? label : label+" · "+stamp),area);
+      section.append(text("strong",copy.label ? label : label+(revised.includes(copy.tab) ? " · Revised · " : " · ")+stamp),area);
       if (!copy.label) {
         const labels=text("small",names?.length ? "Files · " : "No attachments");
         names?.forEach((value,i)=>{if (i) labels.append(", ");labels.append(text("bdi",value));});
@@ -797,7 +805,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const fileSets=inputs.map(copy=>(copy.files || []).map(file=>({...file,tab:copy.tab || copy.ownerTab,
       label:file.path || file.sourcePath || file.name})));
     const sets={none:[],source:fileSets[0],other:fileSets[1],both:fileSets.flat()};
-    const pickedFiles=()=>sets[mode.checked ? files.value : "source"] || [];
+    const combining=()=>mode.value==="combine";
+    const pickedFiles=()=>sets[combining() ? files.value : mode.value] || [];
     const snapshots=()=>pickedFiles().map(({tab,id})=>({tab,id,revision:inputs.find(copy=>copy.tab===tab)?.previews?.get(id)?.revision}));
     const revisions=()=>JSON.stringify(inputs.map(copy=>[copy.text,copy.edited,copy.revision,
       copy.files?.map(file=>[file.id,copy.previews?.get(file.id)?.revision])]));
@@ -810,22 +819,25 @@ function createDraftBrowser(by,api,storage,showComposer) {
           JSON.stringify((row.files || []).map(file=>file.id))===JSON.stringify((copy.files || []).map(file=>file.id));
       });
     }
-    let accepted, validated=false, touched=false, ready=false;
+    let accepted, validated=false, touched=false, ready=false, saving=false;
     const updateMix=()=>{
       const limit=changes.length>500 ? "Combine is available for up to 500 changes." : "";
       const attachments=pickedFiles().length ? "Files · "+pickedFiles().map(file=>file.label).join(", ") : "No attachments";
-      by("draftDestination").textContent=["Source · "+(mode.checked ? sides.join(" + ") : source),"Destination · New chat in main tab",first.projectName || main?.projectName || "Standalone chats",
+      const copying=mode.value==="other" ? sides[1] : source;
+      mix.hidden=by("mixExpand").hidden=!combining();
+      by("mixOutput").hidden=!mode.value;
+      by("mixOutput").querySelector("span").textContent=combining() ? "Combined text" : "Copy of "+copying;
+      by("draftDestination").textContent=mode.value ? ["Source · "+(combining() ? sides.join(" + ") : copying),"Destination · New chat in main tab",first.projectName || main?.projectName || "Standalone chats",
         first.folder || main?.folder,first.treeLabel || main?.treeLabel,
-        mode.checked && !files.value ? "Choose attachments" : attachments,limit].filter(Boolean).join(" · ");
-      combined.value=mixDraftLines(aligned,selection);
+        combining() && !files.value ? "Choose attachments" : attachments,limit].filter(Boolean).join(" · ") : limit;
+      combined.value=combining() ? mixDraftLines(aligned,selection) : inputs[Number(mode.value==="other")].text || "";
       const exceptions=changes.filter(i=>selection.get(i)===1);
-      summary.hidden=!mode.checked;
+      summary.hidden=!combining();
       summary.querySelector("summary").textContent=(changes.length-exceptions.length)+" from "+sides[0]+" · "+exceptions.length+" from "+sides[1];
       summary.querySelector("ul").replaceChildren(...exceptions.map(i=>{
         const item=text("li",""), link=text("button","Line "+(i+1)+" · "+(aligned[i][1] ?? "Omit line"));
         link.type="button";
         link.onclick=()=>{
-          mix.open=true;
           const control=choices.children[changes.indexOf(i)].querySelector("select");
           control.scrollIntoView({block:"center"});
           control.onchange();
@@ -833,12 +845,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
         item.append(link);
         return item;
       }));
-      keep.textContent=mode.checked ? "Save combined draft" : "Save separate draft from "+source;
+      keep.textContent=combining() ? "Save combined draft" : mode.value ? "Save copy of "+copying : "Choose how to save";
+      keep.disabled=saving || !mode.value;
       const issues=[];
       if (!name.value.trim()) issues.push([name,"Enter a distinct chat name."]);
       if (!duplicate.hidden) issues.push([name,"This name is in use. Choose another or review the duplicate."]);
-      if (mode.checked) {
-        if (!files.value) issues.push([files,"Choose which attachments to include."]);
+      if (combining() || mode.value==="other") {
+        if (combining() && !files.value) issues.push([files,"Choose which attachments to include."]);
         else if (pickedFiles().length>8) issues.push([files,"Choose up to eight attachments."]);
         else if (ready && snapshots().some(file=>!file.revision)) issues.push([files,"Snapshot unavailable. Choose a different source."]);
         if (!combined.value.trim() || combined.value.length>200000) issues.push([combined,"Choose a combination with 1 to 200,000 characters."]);
@@ -846,7 +859,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       review.hidden=!validated;
       review.replaceChildren(...issues.map(([field,message])=>{
         const link=text("button",message);
-        link.onclick=()=>{if (mix.contains(field)) mix.open=true;field.focus();};
+        link.onclick=()=>field.focus();
         return link;
       }));
       if (!issues.length) review.textContent="Ready to save";
@@ -857,12 +870,33 @@ function createDraftBrowser(by,api,storage,showComposer) {
     delete combined.dataset.recent;
     duplicate.hidden=review.hidden=true;
     const changedMix=()=>{touched=true;updateMix();};
-    mode.checked=mix.open=false;
-    mix.hidden=!changes.length || changes.length>500 || by("separateDraft").hidden;
-    by("mixModeLabel").hidden=mix.hidden;
+    const canCombine=changes.length && changes.length<=500 && !by("separateDraft").hidden;
+    mode.disabled=false;
+    mode.replaceChildren(new Option("Choose a copy or combine…",""),new Option("Copy "+source,"source"));
+    if (!other.queued) mode.add(new Option("Copy "+sides[1],"other"));
+    if (canCombine) mode.add(new Option("Combine changes","combine"));
     by("mixKey").textContent="Left · "+sides[0]+" · Right · "+sides[1];
-    mode.onchange=()=>{mix.open=mode.checked;changedMix();};
-    mix.ontoggle=()=>{if (mix.open) mode.checked=true;updateMix();};
+    mode.onchange=changedMix;
+    by("mixExpand").onclick=()=>{
+      const full=by("mixFull"), view=by("mixFullText");
+      by("mixFullTitle").textContent=name.value.trim() || "Combined draft";
+      view.replaceChildren();
+      for (const [i,pair] of aligned.entries()) {
+        const value=pair[selection.get(i) || 0];
+        const line=text("div",value ?? "");
+        if (changed.has(i)) {
+          const jump=text("button","Edit line "+(i+1)+(value===undefined ? " · omitted" : ""));
+          jump.onclick=()=>{
+            full.close();
+            const selector=choices.children[changes.indexOf(i)].querySelector("select");
+            selector.focus();selector.scrollIntoView({block:"center"});
+          };
+          line.prepend(jump);
+        }
+        view.append(line);
+      }
+      full.showModal();view.scrollTop=0;view.focus();
+    };
     choices.replaceChildren();
     files.replaceChildren(new Option("Choose attachments…",""),new Option("No attachments","none"));
     for (const [value,label] of [["source",sides[0]],["other",sides[1]],["both","Both tabs"]]) {
@@ -900,7 +934,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (changes.some(i=>aligned[i].includes(undefined)) && changes.some(i=>!aligned[i].includes(undefined)))
       tools.append(text("small","Review inserted and omitted lines alongside edits. Check the combined text before saving."));
     let flash;
-    for (const line of mix.hidden ? [] : changes) {
+    for (const line of canCombine ? changes : []) {
       const label=text("label","Line "+(line+1)), select=document.createElement("select");
       select.add(new Option("Left · "+sides[0]+" · "+(aligned[line][0] ?? "Omit line"),"0"));
       select.add(new Option("Right · "+sides[1]+" · "+(aligned[line][1] ?? "Omit line"),"1"));
@@ -943,7 +977,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (!["keep","discard"].includes(confirmation.returnValue)) return;
         if (confirmation.returnValue==="keep") {
           await filesReady;
-          keptComparisons.set(pairKey,{revisions:revisions(),name:name.value,selection,files:files.value,mode:mode.checked,count:pickedFiles().length});
+          keptComparisons.set(pairKey,{revisions:revisions(),name:name.value,selection,files:files.value,mode:mode.value,count:pickedFiles().length});
           if (keptComparisons.size>8) keptComparisons.delete(keptComparisons.keys().next().value);
         } else keptComparisons.delete(pairKey);
         compare.close();
@@ -968,7 +1002,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (!current) hint.textContent="A source changed. Refresh Drafts and review both copies before combining them.";
         else {
           name.value=saved.name;
-          mode.checked=mix.open=saved.mode;
+          mode.value=saved.mode;
           files.value=saved.files;
           const selectors=choices.querySelectorAll("select");
           changes.forEach((line,i)=>{
@@ -986,7 +1020,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
     keep.onclick=async()=>{
       validated=true;
       if (!name.value.trim()) {updateMix();name.focus();return;}
-      keep.disabled=true;
+      if (saving || !mode.value) return;
+      saving=keep.disabled=true;
+      mode.disabled=true;
       try {
         const requested=name.value.trim();
         await filesReady;
@@ -1011,11 +1047,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
         }
         const issues=updateMix();
         if (issues.length) {review.querySelector("button").click();return;}
-        if (mode.checked) {
+        if (combining() || mode.value==="other") {
           if (!await sourcesCurrent()) {hint.textContent="A source changed. Refresh Drafts and review both copies before combining them.";return;}
           if (!compare.open || comparisonId!==ticket || requested!==name.value.trim()) return;
           const {draftKey}=await api.savePrivateDraft(key,{...composer(key),text:combined.value,pastes:"",mentions:"",combineFiles:snapshots()},requested);
-          combinedSources.set(draftKey,{key,title,tabs:[first.tab,other.tab]});
+          if (combining()) combinedSources.set(draftKey,{key,title,tabs:[first.tab,other.tab],versions:inputs.map(sourceVersion)});
         } else {
           await save(key,requested);
           picked.delete(key);
@@ -1023,7 +1059,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         compare.close();
         destinations.close();
         if (preview.open) preview.close();
-        const result="Saved “"+name.value.trim()+"” in Chats. "+(mode.checked ? "Both original drafts are unchanged." : "The original draft is unchanged.");
+        const result="Saved “"+name.value.trim()+"” in Chats. "+(combining() ? "Both original drafts are unchanged." : "The original draft is unchanged.");
         if (dialog.open) {
           await load({project:project.value,folder:folder.value,top:list.scrollTop});
           status.textContent=result;
@@ -1034,7 +1070,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
           await describeClose(shutdown.dataset.active==="true");
         }
       } catch (error) {hint.textContent=error.message;}
-      finally {keep.disabled=false;}
+      finally {
+        saving=false;
+        if (comparisonId===ticket) {
+          keep.disabled=!mode.value;
+          mode.disabled=false;
+        }
+      }
     };
     compare.showModal();
     jump(0);
@@ -1508,11 +1550,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (origin) {
         const [left,right]=origin.tabs.map(tab=>rows.find(item=>!item.edit && item.key===origin.key && item.tab===tab));
         const label="Combined from "+origin.title+" · Tabs "+origin.tabs.join(" and ");
-        const sources=text(left && right ? "button" : "small",label+(left && right ? " · Compare originals" : ""));
+        const revised=[left,right].flatMap((copy,i)=>copy && sourceVersion(copy)!==origin.versions[i] ? [copy.tab] : []);
+        const compareLabel=revised.length ? " · "+revised.map(tab=>"Tab "+tab+" revised").join(", ")+" · Compare current versions" : " · Compare originals";
+        const sources=text(left && right ? "button" : "small",label+(left && right ? compareLabel : ""));
         sources.className="draft-pending";
         if (left && right) {
           sources.type="button";
-          sources.onclick=()=>compareDrafts({key:origin.key,title:origin.title,main:right},left,right);
+          sources.onclick=()=>compareDrafts({key:origin.key,title:origin.title,main:right,revised},left,right);
         }
         li.append(sources);
       }

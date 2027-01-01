@@ -47,8 +47,29 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const allowWords=()=>!["turn","work"].includes(match.value);
   const positions=new Map();
   const workOffer=by("projectSearchWork"), suggestions=by("projectSuggestions");
-  const rowOption=()=>allowWords() && words.checked && /\s/.test(search.value.trim());
-  const eitherIds=query=>/^"\d+" OR "\d+"$/.test(query);
+  const rowOption=()=>allowWords() && words.checked && /[\s,-]/.test(search.value.trim());
+  // Suggest a bounded set. Never reinterpret code-like IDs until the user accepts.
+  function idList(value) {
+    const range=/^(\d+)\s*[-–]\s*(\d+)$/.exec(value);
+    if (range) {
+      const first=Number(range[1]),last=Number(range[2]);
+      if (!Number.isSafeInteger(last) || last<=first || last-first>=16) return;
+      const width=range[1].startsWith("0") ? range[1].length : 0;
+      return {ids:Array.from({length:last-first+1},(_,i)=>String(first+i).padStart(width,"0")),range:true};
+    }
+    const ids=[...new Set(value.split(/\s*(?:,|\bor\b)\s*/i))];
+    if (ids.length>1 && ids.length<=16 && ids.every(v=>/^\d+$/.test(v))) return {ids};
+  }
+  search.addEventListener("paste",event=>{
+    const value=event.clipboardData?.getData("text/plain")?.trim();
+    if (!value || !/[\n\r]/.test(value) || !/^\d+(?:\s*\r?\n\s*\d+)+$/.test(value)) return;
+    const list=value.split(/\s+/).join(", ");
+    if (list.length>search.maxLength || !idList(list)) return;
+    event.preventDefault();
+    search.setRangeText(list,search.selectionStart,search.selectionEnd,"end");
+    search.oninput();
+  });
+  const eitherIds=query=>/^"\d+"(?: OR "\d+"){1,15}$/.test(query);
   const prefixOption=()=>rowOption() && sameRow.checked && /\d/.test(search.value) && !eitherIds(search.value.trim());
   let originalIds;
   const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && allowWords(),sameRow:rowOption() && sameRow.checked,
@@ -104,7 +125,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   };
   returnExcerpt.onclick=()=>{
     const target=[...chats.querySelectorAll("button[data-key]")].find(button=>button.dataset.key===previousExcerpt);
-    if (target) revealResult(target.dataset.result)?.focus();
+    if (target) openHit(results[Number(target.dataset.result)]);
     else returnExcerpt.hidden=true;
   };
   function revealResult(index) {
@@ -494,6 +515,23 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
             if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
             navigation.matchText(snippet,chat.snippet,options);
             button.append(snippet);
+            if (chat.snippet.rowKeys?.length>1) {
+              const jumps=document.createElement("div"), seen=new Set();
+              jumps.className="project-id-jumps";
+              button.parentElement.classList.add("project-match-group");
+              chat.snippet.rowKeys.forEach((key,i)=>{
+                if (seen.has(key)) return;
+                seen.add(key);
+                const jump=document.createElement("button");
+                jump.type="button";
+                jump.className="side-small";
+                jump.textContent=key;
+                jump.title="Focus match "+(i+1)+" · "+key;
+                jump.onclick=()=>openHit(chat,i);
+                jumps.append(jump);
+              });
+              button.parentElement.append(jumps);
+            }
           }
         }
         if (button.dataset.key === focused?.key) button.focus({preventScroll:true});
@@ -543,16 +581,17 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         };
         suggestions.append(action);
       }
-      const idPair=options.flags.sameRow && /^(\d+)\s+or\s+(\d+)$/i.exec(query);
-      if (idPair && !continuation && !append) {
-        const [,a,b]=idPair;
-        await suggest("Either ID",'"'+a+'" OR "'+b+'"',{sameRow:true,numberPrefixes:false});
+      const list=options.flags.sameRow && idList(query);
+      if (list && !continuation && !append) {
+        const label=list.range ? "Search range · "+list.ids.length+" IDs" :
+          list.ids.length===2 ? "Either ID" : "Any of "+list.ids.length+" IDs";
+        await suggest(label,'"'+list.ids.join('" OR "')+'"',{sameRow:true,numberPrefixes:false});
         if (ticket!==historyRequest) return;
       } else if (options.flags.sameRow && query===originalIds?.target) {
         const reset=document.createElement("button");
         reset.type="button";
         reset.className="side-small";
-        reset.textContent="Back to “"+originalIds.query+"”";
+        reset.textContent="Restore original query · “"+originalIds.query+"”";
         reset.onclick=()=>{
           search.value=originalIds.query;
           prefixes.checked=originalIds.partial;

@@ -310,7 +310,7 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   show(["one","two"]);
   ui.get("gitReviewFilter").value="unchecked";
   ui.get("gitReviewFilter").onchange();
-  assert.equal(run.textContent,"Review 2 ready patches · 2 hidden");
+  assert.equal(run.textContent,"Inspect 2 hidden");
   ui.get("gitReviewFilter").value="";
   show(["one","two","three"]);
   path.value="src/*";
@@ -478,7 +478,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch · 1 hidden");
+  assert.equal(ui.get("runGitReview").textContent,"Inspect 1 hidden");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   assert.equal(ui.get("gitReviewVisible").textContent,"Review visible 1");
   const groups=ui.get("gitBatchScope").children;

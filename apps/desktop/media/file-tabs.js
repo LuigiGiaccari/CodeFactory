@@ -67,7 +67,7 @@ function createFileTabs(by,storage,open,comparison) {
       if (!pins.size) storage.removeItem(storageKey());
       else storage.setItem(storageKey(),JSON.stringify([...pins.values()].map(item=>({
         path:item.path,repository:item.repository,repositoryLabel:item.repositoryLabel,
-        atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,
+        atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,sourceMode:item.sourceMode,image:item.image,
         start:item.start,end:item.end,direction:item.direction,top:item.top,left:item.left,
         pagePositions:[...(item.pagePositions || [])]
       }))));
@@ -84,7 +84,15 @@ function createFileTabs(by,storage,open,comparison) {
     if (bounds.right > viewport.right) strip.scrollLeft+=bounds.right-viewport.right;
     else if (bounds.left < viewport.left) strip.scrollLeft+=bounds.left-viewport.left;
   }
+  const switcher=by("sideFileSwitcher");
+  function fit() {
+    const groups=[...strip.children], active=strip.querySelector('[aria-selected="true"]');
+    const collapsed=!!active && groups.length>1 && strip.clientWidth+(switcher.hidden?0:switcher.offsetWidth+4)<215+126*(groups.length-1);
+    switcher.hidden=!collapsed;
+    for (const group of groups) group.hidden=collapsed && !group.contains(active);
+  }
   new ResizeObserver(()=>{
+    fit();
     const focused=strip.contains(document.activeElement) && document.activeElement;
     revealTab(focused || strip.querySelector('[aria-selected="true"]'));
   }).observe(strip);
@@ -154,6 +162,13 @@ function createFileTabs(by,storage,open,comparison) {
     }
     for (const group of previous) group.remove();
     strip.hidden=!nodes.length;
+    switcher.replaceChildren(new Option("Files · "+nodes.length,""),...nodes.map((node,index)=>
+      new Option(node.title,String(index))));
+    switcher.onchange=()=>{
+      if (switcher.value!=="") nodes[Number(switcher.value)].click();
+      switcher.value="";
+    };
+    fit();
     const visibleTab=nodes.find(node=>node.dataset.key===focusKey);
     if (focused) visibleTab?.focus({preventScroll:true});
     revealTab(visibleTab);
@@ -161,8 +176,8 @@ function createFileTabs(by,storage,open,comparison) {
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
     pin.disabled=!current || (!pinned && !current.revision);
-    comparison?.update(current?.revision && allowed(current) ? current : undefined,
-      list.filter(item=>keyOf(item)!==active && pins.has(keyOf(item))));
+    comparison?.update(current?.revision && !current.image && allowed(current) ? current : undefined,
+      list.filter(item=>keyOf(item)!==active && !item.image && pins.has(keyOf(item))));
   }
   function unpin(key) {
     if (!pins.delete(key)) return;

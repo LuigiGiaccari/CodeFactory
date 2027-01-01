@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, Notification, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, Notification, protocol, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -9,6 +9,8 @@ const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs")
 const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal,terminalChoices} = require("./terminal.cjs");
 const {closeOptions,backgroundTargets} = require("./conversation-tabs.cjs");
+
+protocol.registerSchemesAsPrivileged([{scheme:"cf-preview",privileges:{standard:true,secure:true}}]);
 
 app.on("web-contents-created", (_event, contents) => {
   contents.on("context-menu", (event, params) => {
@@ -114,7 +116,7 @@ async function initialize() {
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
-  const {listDirectory, previewFile, previewStillCurrent, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
+  const {listDirectory, previewFile, previewForDisplay, displayDocument, documentResponse, previewStillCurrent, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
     attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -145,6 +147,21 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
+  function findDocument(id) {
+    for (const chat of conversations.values()) {
+      if (chat.readerDocument?.id === id) return chat.readerDocument;
+      if (chat.linkedDocument?.id === id) return chat.linkedDocument;
+    }
+  }
+  protocol.handle("cf-preview",async request => {
+    const url = new URL(request.url);
+    const document = findDocument(url.hostname);
+    if (!document || request.method !== "GET") return new Response(null,{status:404});
+    try {
+      const response = await documentResponse(document,url);
+      return document === findDocument(url.hostname) ? response : new Response(null,{status:404});
+    } catch { return new Response("File unavailable. Reopen the preview.",{status:404}); }
+  });
   const activeByWindow = new Map();
   // Window-local navigation only. Drafts and reading positions stay in their
   // existing stores, so reopening cannot replay a turn or revive discarded text.
@@ -1036,6 +1053,7 @@ async function initialize() {
     if (previewId) {
       chat.readerDiffRequest?.abort();
       chat.pendingPreview = previewId;
+      chat.readerDocument = undefined;
       if (!request.page || request.path !== chat.preview?.path || request.repository !== chat.preview?.repository)
         chat.previewId = chat.preview = undefined;
     }
@@ -1043,7 +1061,8 @@ async function initialize() {
     if (request.repository || request.qualifyRepository) {
       entry = await readRepository(chat,workspace,request);
     }
-    const result = request.action !== "list" ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
+    const readPreview = previewId ? previewForDisplay : previewFile;
+    const result = request.action !== "list" ? await readPreview(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
       await readRepository(chat,workspace,request);
@@ -1053,9 +1072,11 @@ async function initialize() {
       throw Error("The workspace changed. Open the file again.");
     if (previewId) {
       if (chat.pendingPreview !== previewId) throw Error("Another file is open. Highlight its text again.");
-      chat.previewId = previewId;
-      chat.preview = result;
-      return {...result,previewId};
+      chat.readerDocument = displayDocument(entry?.root || workspace,result,true);
+      if (chat.readerDocument) chat.readerDocument.repository = entry?.repository;
+      chat.previewId = typeof result.text === "string" ? previewId : undefined;
+      chat.preview = chat.previewId ? result : undefined;
+      return {...result,previewId:chat.previewId,display:chat.readerDocument?.display};
     }
     return result;
   });
@@ -1281,13 +1302,14 @@ async function initialize() {
   ipcMain.handle("codefactory:conversation-file",async (event,request) => {
     const chat = fromChat(event), workspace = publishedWorkspace(chat);
     if (!chat) return;
+    const ticket = chat.documentRequest = Symbol();
     function checkScope() {
-      if (chat.contents.isDestroyed() || request?.workspaceKey !== chat.workspaceKey || publishedWorkspace(chat) !== workspace)
+      if (chat.contents.isDestroyed() || chat.documentRequest !== ticket || request?.workspaceKey !== chat.workspaceKey || publishedWorkspace(chat) !== workspace)
         throw Error("The workspace changed. Open the link again.");
     }
     checkScope();
     const target = conversationFileLocation(workspace,request);
-    const document = /\.(?:pdf|png|jpe?g|gif|webp)$/i.test(target.file);
+    const document = /\.pdf$/i.test(target.file);
     if (target.relative !== undefined) {
       const [found] = await resolveLocations(workspace,[target.relative]);
       checkScope();
@@ -1313,9 +1335,11 @@ async function initialize() {
       return;
     }
     try {
-      const result = await previewFile(path.dirname(target.file),path.basename(target.file),target.line,readTextPage);
+      const root = path.dirname(target.file);
+      const result = await previewForDisplay(root,path.basename(target.file),target.line,readTextPage);
       checkScope();
-      return {file:target.file,text:result.text,firstLine:result.firstLine || 1,truncated:result.truncated};
+      chat.linkedDocument = displayDocument(root,result,false);
+      return {file:target.file,text:result.text,firstLine:result.firstLine || 1,truncated:result.truncated,display:chat.linkedDocument?.display};
     } catch (error) {
       if (!error.message.includes("UTF-8 text files only")) throw error;
       checkScope();
@@ -2113,6 +2137,12 @@ async function initialize() {
     }
     contents.setWindowOpenHandler(() => ({action:"deny"}));
     contents.on("will-navigate",e => e.preventDefault());
+    contents.on("will-frame-navigate",event => {
+      if (event.isMainFrame) return;
+      const destination = event.url.split("#")[0];
+      if (![chat.readerDocument,chat.linkedDocument].some(doc => doc?.display.kind === "html" && doc.display.url === destination))
+        event.preventDefault();
+    });
     const pick = async (label, properties, filters) => {
       const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
       return res.canceled ? undefined : res.filePaths[0];
@@ -2416,6 +2446,8 @@ async function initialize() {
           chat.fileSearch?.abort();
           chat.textSearchPages = undefined;
           chat.fileScope = undefined;
+          chat.documentRequest = chat.linkedDocument = undefined;
+          if (chat.readerDocument?.repository) chat.readerDocument = undefined;
           if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "running") {
@@ -2466,6 +2498,7 @@ async function initialize() {
           chat.treeChangesRequest?.abort();
           chat.readerDiffRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
+          chat.documentRequest = chat.readerDocument = chat.linkedDocument = undefined;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {

@@ -1867,7 +1867,7 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts, key:()=>draftKey,
-    quote(text,index,both,reference) {
+    quote(text,index,both,reference,replaceSelected=false) {
       if (both) {
         if (recall?.index<0) parkForRecall();
         const draft=recall?.draft;
@@ -1891,8 +1891,9 @@ function conversationCitation(label,target) {
       keepRecallEdit();
       const draft=recall?.draft;
       restoreParkedDraft();
-      if (draft) selectDraftRange(draft.sourceCaret,draft.sourceCaret);
-      pastes.addQuote(text,index,reference,draft && {links:context.links,scroll:draft.scroll});
+      const target=replaceSelected && draft?.selection;
+      if (draft) selectDraftRange(draft.sourceCaret,target ? target.from+target.text.length : draft.sourceCaret);
+      pastes.addQuote(text,index,reference,draft && {links:context.links,scroll:draft.scroll,replace:target?.text});
     },
     showInChat(index,onReveal) {
       return goToReadingPosition({index,offset:12,promptOpen:true,onReveal});
@@ -2092,6 +2093,7 @@ function conversationCitation(label,target) {
   function keepScheduleForm() {
     if (!draftKey) return;
     const values=Object.fromEntries(scheduleFields.map(id=>[id,by(id).value]));
+    if (!editor && by("scheduleEnd")?.value) values.scheduleEnd=by("scheduleEnd").value;
     if (!editor && by("scheduleInterval").dataset.exactMinutes)
       values.exactMinutes=by("scheduleInterval").dataset.exactMinutes;
     scheduleFormRevision=crypto.randomUUID();
@@ -2190,7 +2192,7 @@ function conversationCitation(label,target) {
   function fillScheduleForm(item,draft) {
     scheduleFormRevision=draft?.revision;
     if (!editor && by("scheduleEnd")?.setCustomValidity) {
-      by("scheduleEnd").value="";
+      by("scheduleEnd").value=draft?.values?.scheduleEnd || "";
       by("scheduleEnd").setCustomValidity("");
       by("scheduleCount").readOnly=false;
     }
@@ -2560,7 +2562,7 @@ function conversationCitation(label,target) {
   function updateSend() {
     drawWaiting();
     if (!editor && by("welcomeCheck")) by("welcomeCheck").hidden=setupIncomplete || !!savedSession || !!locked ||
-      !!prompt.value || !!attachedItems.length || !draftKey || draftBlocked();
+      !!prompt.value.trim() || !!attachedItems.length || !draftKey || draftBlocked();
     // Ordinary drafts can use the picker immediately. For possible directives
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const retry=by("retryDialog").open;
@@ -2577,6 +2579,7 @@ function conversationCitation(label,target) {
       !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value));
     if (!editor) document.documentElement?.toggleAttribute?.("data-image-warning",!!imageRoutes &&
       !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value)));
+    if (!editor) document.documentElement?.toggleAttribute?.("data-profile-images",!!imageRoutes?.models.length);
     const warning = by("imageCompatibility");
     if (!needsEstimate) checkedImageDraft=false;
     else if (imageEstimate) checkedImageDraft=true;
@@ -3247,6 +3250,15 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if(!editor && by("testGuide")) {
+      if(m.type==="workspaceCheckPreview") showGuide(m);
+      if(m.type==="clear") resetGuide();
+      if(m.type==="finished" && testGuide?.sent) {
+        testGuide.failed=m.outcome==="failed";
+        by("checkAgain").hidden=false;
+        by("checkAgain").textContent=testGuide.failed ? "Review local findings or retry explanation" : "Review local findings";
+      }
+    }
     if (m.type==="clear") {rememberReadingPosition();pendingReadingPage=followOnReady=undefined;}
     if (!editor && m.type === "conversationTabs" && peerConversationRunning !== m.peerRunning) {
       peerConversationRunning = m.peerRunning === true;
@@ -3418,6 +3430,11 @@ function conversationCitation(label,target) {
       if (m.type==="attached" && m.draftKey===draftKey) syncFirstDraftVisibility();
       const attachmentNote=by("scheduleAttachmentNote");
       attachmentNote.hidden=!items.length;
+      const compact=by("scheduleFilesKept");
+      if (compact) {
+        compact.hidden=!items.length;
+        compact.textContent="Text only · "+items.length+" attachment"+(items.length===1?" stays":"s stay")+" in the draft";
+      }
       const staged=items.length===1 ? items[0].label || items[0].name : items.length+" attachments";
       attachmentNote.textContent=items.length ? "This follow-up sends only the message text. Your draft keeps "+staged+"." : "";
       by("saveSchedule").ariaDescription=attachmentNote.textContent || defaultScheduleHelp;
@@ -3443,7 +3460,7 @@ function conversationCitation(label,target) {
     }
     if (m.type === "workflowState" && m.conversationKey === reportingKey) {
       resumableFailureIndex = m.state?.resumableFailureIndex;
-      by("continueFailedTask").hidden = !Number.isSafeInteger(resumableFailureIndex);
+      by("continueFailedTask").hidden = !!testGuide?.sent || !Number.isSafeInteger(resumableFailureIndex);
       by("openProviderReport").hidden = !m.state?.lastProviderReportId;
     }
     if (m.type === "workflowState" && !locked && m.state?.lastTurn)
@@ -3849,7 +3866,8 @@ function conversationCitation(label,target) {
       }
       reportChanges();
       by("dismissReport").textContent = "Close";
-      by("localReportResult").hidden = by("openLocalReport").hidden = by("showReport").hidden = false;
+      by("localReportResult").hidden = by("showReport").hidden = false;
+      by("openLocalReport").hidden=!editor;
       if (editor) by("previewIssue").hidden = false;
       by("openIssue").hidden = true;
     } else if (m.type === "reportError" && m.conversationKey === reportingKey) {
@@ -4045,6 +4063,7 @@ function conversationCitation(label,target) {
     const n=hits.length;
     by("reportHits").textContent=term && !n ? (included.length?"No matches in selected JSON":
       reportScope.value==="range"?"Fix the range to search the preview.":"Select a message to search the preview."):"";
+    by("reportFindAll").hidden=!term || !!n || !included.length || reportScope.value!=="pick";
     by("reportPrev").disabled=by("reportNext").disabled=n<2;
     if (!n) {panel.textContent=previewText;return;}
     previewIndex=step?(previewIndex+n+step)%n:0;
@@ -4090,12 +4109,28 @@ function conversationCitation(label,target) {
     const box=source===undefined ? by("reportPicks").querySelector("input:checked") : by("reportPicks").children[source]?.firstChild;
     box?.focus();box?.scrollIntoView({block:"center"});
   }
+  by("reportFindAll").onclick=()=>{
+    by("reportCheckedOnly").checked=false;
+    by("reportExact").checked=false;
+    by("reportPickFind").value=reportFind.value;
+    restoreReportFilter=undefined;
+    filterPicks();
+    by("reportPickFind").focus();
+  };
+  function nextReportSummary() {
+    const summary=by("reportNextSave");
+    if(!summary) return;
+    const include=by("includeTranscript").checked, outside=Number(by("reportHiddenSelection").dataset.count || 0);
+    summary.textContent=include ? "Next save · "+included.length+" messages"+(outside?" · "+outside+" hidden":"") : "Next save · no conversation text";
+  }
   by("reportShowChecked").onclick=()=>inspectPicks();
   by("reportShowEligible").onclick=()=>{by("reportCheckedOnly").checked=false;filterPicks();by("reportPickFind").focus();};
   function showHiddenChoices(n=0) {
     const link=by("reportHiddenSelection");
     if (!link) return;
     link.hidden=!by("includeTranscript").checked || !(n || restoreReportFilter);
+    link.dataset.count=String(n);
+    nextReportSummary();
     link.textContent=restoreReportFilter?"Return to filter":n+" selected outside search";
     link.onclick=()=>inspectPicks();
   }
@@ -4113,7 +4148,7 @@ function conversationCitation(label,target) {
     let visible=0, hidden=0;
     Array.from(by("reportPicks").children).forEach((row,i)=>{
       const m=localMessages[i], start=position(m.text);
-      const match=start>=0 || position(i+1+" "+m.role)>=0;
+      const match=/^#\d+$/.test(term) ? Number(term.slice(1))===i+1 : start>=0 || position(i+1+" "+m.role)>=0;
       row.hidden=!match || (only && !row.firstChild.checked);
       if (row.hidden && row.firstChild.checked) hidden++;
       if (!row.hidden) {
@@ -4240,6 +4275,7 @@ function conversationCitation(label,target) {
   let savedReport,savingReport,transcriptTicket=0,transcriptRevision;
   const reportKey=()=>draftKey || reportingKey;
   function reportChanges() {
+    nextReportSummary();
     by("saveLocalReport").disabled=by("reviewReportIssue").disabled=!!savingReport ||
       (by("includeTranscript").checked && (reportScope.disabled || !transcriptRevision || !included.length));
     const key=reportKey(), description=by("description").value.trim();
@@ -4251,7 +4287,7 @@ function conversationCitation(label,target) {
     const link=by("reportSavedLink");
     if (link) {
       link.hidden=!saved;
-      if (saved) link.textContent=(changes.length?"Previous":"Saved locally")+" · "+(saved.includeTranscript?saved.count+" messages":"No text")+" · Open JSON";
+      if (saved) link.textContent=(changes.length?"Open previous JSON":"Open saved JSON")+" · "+(saved.includeTranscript?saved.count+" messages":"No conversation text");
     }
     by("reportCompare").hidden=!saved || saved.description===description;
     by("reportSavedText").textContent="Saved · "+(saved?.description || "");
@@ -4478,7 +4514,7 @@ function conversationCitation(label,target) {
   };
   function submit(text,clearComposer,{queued=false,queueFiles,forwardedPrompt,resumeFailedTurn,retryAttachments,workspaceCheck=false}={}) {
     const retry=retryAttachments!==undefined;
-    const useDraft = !queued && resumeFailedTurn === undefined && !retry;
+    const useDraft = !workspaceCheck && !queued && resumeFailedTurn === undefined && !retry;
     const recalled=useDraft && isRecalling();
     const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : recalled ? [] : imageNames;
     if ((!text.trim() && (editor || !images.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
@@ -4487,6 +4523,7 @@ function conversationCitation(label,target) {
       by("draftLargest").click();
       return false;
     }
+    if(!workspaceCheck && !editor && by("testGuide")) resetGuide();
     const sideQuestion = retry ? failedSide : useDraft && savedSession && by("sideQuestion").checked;
     if (useDraft && sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
@@ -4515,7 +4552,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { ...insights.detailOverride?.(),prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(workspaceCheck && {workspaceCheck:true}),...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
+    post("run", { ...insights.detailOverride?.(),prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(workspaceCheck && {workspaceCheck:true,check:workspaceCheck}),...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
       ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
@@ -4526,10 +4563,108 @@ function conversationCitation(label,target) {
       expandWorkflow(text==="/" ? "/workflows" : text);
     } else submit(text,true);
   };
-  if (!editor && by("welcomeCheck")) by("welcomeCheck").onclick=()=>{
-    if (by("welcomeCheck").hidden || draftBlocked()) return;
-    submit("Which test command is documented for this workspace? Cite the supplied file and line. If no command was found, say so.",false,{workspaceCheck:true});
-  };
+  let testGuide;
+  function resetGuide() {
+    testGuide=undefined;
+    by("testGuide").close();
+    by("checkAgain").hidden=true;
+    by("guideList").replaceChildren();
+    by("guideSources").replaceChildren();
+  }
+  function showGuide(data) {
+    const status=by("guideStatus"), send=by("guideSend");
+    by("guideFind").disabled=false;
+    if(data.error) {status.textContent=data.error;return;}
+    testGuide=data;
+    const {excerpts,sources}=data, list=by("guideList"), groups=new Map();
+    const node=(parent,tag,text)=>{
+      const el=document.createElement(tag);
+      if(text) el.textContent=text;
+      parent.append(el);
+      return el;
+    };
+    by("guideSources").replaceChildren();
+    for(const s of sources) node(by("guideSources"),"div",s.name+" · "+(s.status || s.count+" found"));
+    by("guideCoverage").open=!excerpts.length;
+    list.replaceChildren();
+    data.selected=new Set(excerpts.slice(0,8).map((_,i)=>i));
+    function update() {
+      const n=data.selected.size;
+      send.disabled=!!excerpts.length && (!n || n>8);
+      send.textContent=excerpts.length ? "Ask with "+n+" selected" : "Ask without excerpts";
+      status.textContent=excerpts.length ? n+" selected of "+excerpts.length+" local matches · limit 8. "+
+        (n>8 ? "Deselect a line to continue." : "Expand a group to review alternatives.") :
+        "No commands found. Try another guide or specify a line. Nothing was sent.";
+    }
+    excerpts.forEach((item,i)=>{
+      const command=item.text.match(/\b(?:(?:npm|bun|pnpm|yarn) (?:run )?test|(?:cargo|go|dotnet|make|mvnw?|gradlew?) test|pytest|ctest|node --test|check-pr\.py)\b/i)?.[0] || item.name;
+      if(!groups.has(command)) groups.set(command,[]);
+      groups.get(command).push(i);
+    });
+    for(const [command,indices] of groups) {
+      const group=node(list,"details");
+      group.open=indices.length<10 || groups.size===1;
+      node(group,"summary",command+" · "+indices.length);
+      for(const i of indices) {
+        const {name,startLine:line,text}=excerpts[i], box=node(group,"article"), label=node(box,"label"), field=node(label,"input");
+        field.type="checkbox";
+        field.checked=data.selected.has(i);
+        field.onchange=()=>{if(field.checked) data.selected.add(i);else data.selected.delete(i);update();};
+        node(label,"code",text);
+        node(box,"button","Open "+name+":"+line).onclick=()=>{
+          by("testGuide").close();
+          by("checkAgain").hidden=false;
+          document.dispatchEvent(new CustomEvent("open-source-location",{detail:{workspaceKey,path:name,line}}));
+        };
+        const copy=node(box,"button","Copy");
+        copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent="Copied";}catch{copy.textContent="Select text to copy";}};
+      }
+    }
+    update();
+  }
+  if(!editor && by("testGuide")) {
+    const dialog=by("testGuide"), send=by("guideSend");
+    const scan=()=>{
+      by("guideFind").disabled=send.disabled=true;
+      by("guideStatus").textContent="Checking workspace files locally…";
+      post("previewWorkspaceCheck",{conversationKey:reportingKey,guide:by("guideName").value.trim(),line:by("guideLine").valueAsNumber || undefined});
+    };
+    by("guideFind").onclick=scan;
+    by("welcomeCheck").onclick=()=>{
+      if(by("welcomeCheck").hidden || draftBlocked()) return;
+      resetGuide();
+      by("guideLine").value=by("guideName").value="";
+      by("guideQuestion").textContent="Which test command is documented for this workspace? Cite the supplied file and line. If no command was found, say so.";
+      by("guideIntro").textContent="Local preview · Only Ask sends the question and selected lines. No commands will run.";
+      by("guideScan").hidden=false;
+      by("guideSettings").hidden=true;
+      send.hidden=false;
+      dialog.showModal();
+      scan();
+    };
+    by("guideSettings").onclick=()=>{dialog.close();by("welcomeProfile").click();};
+    by("guideCancel").onclick=()=>dialog.close();
+    by("checkAgain").onclick=()=>{
+      if(!testGuide) return;
+      if(testGuide.sent) {
+        by("guideScan").hidden=true;
+        by("guideSettings").hidden=send.hidden=!testGuide.failed;
+        by("guideIntro").textContent=testGuide.failed ? "Explanation unavailable. The local findings are still here." : "Local findings for this question";
+        by("guideStatus").textContent=testGuide.selected.size+" excerpts sent · results saved for this view";
+        send.textContent="Retry explanation";
+        for(const field of by("guideList").querySelectorAll("input")) field.disabled=true;
+      }
+      dialog.showModal();
+    };
+    send.onclick=()=>{
+      if(!testGuide || locked || draftBlocked()) return;
+      if(submit(by("guideQuestion").textContent,false,{workspaceCheck:{token:testGuide.token,indices:[...testGuide.selected]}})) {
+        testGuide.sent=true;
+        by("checkAgain").hidden=true;
+        dialog.close();
+      }
+    };
+  }
   by("editRetry").onclick=()=>{
     if ((!failedMessage && !failedAttachments?.length) || locked) return;
     by("retryText").value=failedMessage;
@@ -4681,11 +4816,90 @@ function workflowUI(by,post) {
   click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish","treeOverlap"];
-  let overlapTicket=0;
-  click("treeOverlap",()=>{
-    by("treeOverlapResult").hidden=false;
-    by("treeOverlapResult").textContent="Checking managed task branches…";
-    post("treeOverlap",{id:by("treeList").value,ticket:++overlapTicket});
+  let overlapTicket=0, overlapTimer, overlapScan, overlapSignature, overlapScope=false;
+  const overlapBox=by("treeOverlapResult");
+  function inspectOverlaps(primary=false,intent="review") {
+    clearTimeout(overlapTimer);
+    overlapScope=primary;
+    overlapScan=intent;
+    overlapBox.hidden=false;
+    if(intent!=="watch") overlapBox.textContent="Checking managed task branches…";
+    post("treeOverlap",{id:by("treeList").value,ticket:++overlapTicket,primary});
+  }
+  click("treeOverlap",()=>inspectOverlaps());
+  function drawOverlaps(m) {
+    const signature=JSON.stringify([m.overlaps,m.unavailable,m.checked,m.primary]);
+    const changed=overlapSignature!==signature;
+    const intent=overlapScan;
+    if(m.error) {overlapBox.textContent=m.error;return;}
+    if(intent==="watch") {
+      if(changed) {
+        by("overlapStamp").textContent="Stale · checkout changes detected. Check again before applying.";
+        return;
+      }
+    } else {
+      overlapSignature=signature;
+      overlapBox.replaceChildren();
+      function add(parent,tag,text) {
+        const node=document.createElement(tag);
+        node.textContent=text || "";
+        parent.append(node);
+        return node;
+      }
+      const stamp=add(overlapBox,"p");
+      stamp.id="overlapStamp";
+      add(overlapBox,"div",m.primary ? "Primary checkout only · compared from the task base" :
+        m.checked+" managed peer"+(m.checked===1?"":"s")+" checked · primary checkout excluded");
+      for(const branch of m.unavailable) add(overlapBox,"div","Could not inspect "+branch);
+      add(overlapBox,"button",m.primary?"Compare managed peers":"Compare primary checkout").onclick=()=>inspectOverlaps(!m.primary);
+      add(overlapBox,"button","Check again").onclick=()=>inspectOverlaps(m.primary);
+      if(!m.overlaps.length) add(overlapBox,"p","No shared paths found in the branches checked.");
+      const groups=new Map();
+      const rank=row=>row.kind==="Overlapping lines"?0:row.kind.startsWith("Shared")?1:row.kind==="Matching edits"?2:3;
+      for(const row of m.overlaps.sort((a,b)=>rank(a)-rank(b))) {
+        if(!groups.has(row.file)) groups.set(row.file,[]);
+        groups.get(row.file).push(row);
+      }
+      if(m.overlaps.some(row=>row.kind==="Separate hunks")) {
+        const label=add(overlapBox,"label"), filter=add(label,"input");
+        filter.type="checkbox";
+        label.append("Hide separate hunks");
+        filter.onchange=()=>{
+          for(const row of overlapBox.querySelectorAll(".separate")) row.hidden=filter.checked;
+          for(const group of overlapBox.querySelectorAll("article")) group.hidden=!group.querySelector("details:not([hidden])");
+        };
+      }
+      const ranges=items=>items.map(([a,b])=>a%2?"after "+Math.floor(a/2):a===b?String(a/2):a/2+"–"+b/2).join(", ");
+      for(const [file,rows] of groups) {
+        const article=add(overlapBox,"article");
+        add(article,"strong",file+" · "+rows.length+(rows.length===1?" branch":" branches"));
+        for(const row of rows) {
+          const detail=add(article,"details"), comparison=row.comparison;
+          if(row.kind==="Separate hunks") detail.className="separate";
+          add(detail,"summary",[row.kind,row.branch,...row.chats.map(chat=>chat.title || chat.sessionId)].join(" · "));
+          if(!comparison) {add(detail,"p","Patch previews limited to the first 32 comparisons.");continue;}
+          if(comparison.reason) add(detail,"p",comparison.reason);
+          const pair=add(detail,"div");
+          pair.className="tree-pair";
+          for(const [label,side] of [["Selected",comparison.left],[row.branch,comparison.right]]) {
+            const col=add(pair,"div");
+            add(col,"strong",label+" · "+(side.ranges.length?"Original lines "+ranges(side.ranges):"No line range"));
+            add(col,"pre",side.reason || side.view || "(empty)");
+            if(side.truncated) add(col,"p","First 20,000 characters");
+          }
+        }
+      }
+      if(intent==="apply" && !changed && !m.unavailable.length) post("treeApply",{id:m.id});
+      else if(intent==="apply") add(overlapBox,"p","Comparison changed or incomplete. Review the current results before applying.").scrollIntoView({block:"nearest"});
+    }
+    by("overlapStamp").textContent="Checked "+new Date(m.checkedAt).toLocaleTimeString();
+    overlapTimer=setTimeout(()=>{
+      if(by("treesDialog").open && !overlapBox.hidden && by("treeList").value===m.id) inspectOverlaps(m.primary,"watch");
+    },4500);
+  }
+  click("treeApply",()=>{
+    if(overlapBox.hidden) post("treeApply",{id:by("treeList").value});
+    else inspectOverlaps(overlapScope,"apply");
   });
   let actionWorkspace,trees=[],activeTree,checkoutRoot;
   let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
@@ -4969,7 +5183,8 @@ function workflowUI(by,post) {
   }
   function showSelectedWorktree() {
     overlapTicket++;
-    by("treeOverlapResult").hidden=true;
+    clearTimeout(overlapTimer);
+    overlapBox.hidden=true;
     const selected=trees.find(item=>item.id===by("treeList").value);
     showTreePath("treeSelectedPath",selected?.workspace || selected?.path);
     if (!trees.length) by("treeSelectedPath").textContent="No task worktrees";
@@ -5140,7 +5355,7 @@ function workflowUI(by,post) {
     by("runProjectAction").disabled=true;
     post("startProjectAction",{name:by("projectActionName").value,workspace:actionWorkspace,conversationKey});
   });
-  for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
+  for (const id of ["treeCreate","treeUse","treePrimary","treeRemove","treePublish"])
     click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim(),expectedBase:id==="treeCreate" ? expectedBase : undefined,suffix:id==="treeCreate" ? treeSuffix : undefined}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
@@ -5277,9 +5492,7 @@ function workflowUI(by,post) {
       by("runProjectAction").disabled=false;
       by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
     } else if (m.type==="treeOverlapResult" && m.ticket===overlapTicket && by("treesDialog").open && by("treeList").value===m.id) {
-      const rows=(m.overlaps || []).map(item=>[item.file,item.kind,item.branch,...item.chats.map(chat=>chat.title || chat.sessionId)].join(" · "));
-      by("treeOverlapResult").textContent=m.error || [rows.length ? rows.join("\n") : "No shared paths found in the branches checked.",
-        ...(m.unavailable || []).map(branch=>"Could not inspect "+branch)].join("\n");
+      drawOverlaps(m);
     } else if (m.type==="projectActionResult" && by("treesDialog").open && m.workspace===actionWorkspace) {
       by("runProjectAction").disabled=false;
       if (m.error) by("treesDialog").querySelector("[role=status]").textContent=m.error;

@@ -5,7 +5,7 @@ import { git } from "./worktrees.js";
 import { unchanged } from "./text-file.js";
 
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
-const privatePath=name=>/[\p{Cc}\p{Cf}]/u.test(name) || /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(name);
+import { privatePath } from "./private-path.js";
 const bounds={maxBuffer:2*1024*1024,timeout:10000};
 
 // Keep file bytes in memory only for the duration of a foreground command.
@@ -51,7 +51,8 @@ export async function workspaceEvidence(root,{contents=false,signal}={}) {
           } finally {await handle.close();}
         }
       } catch {complete=false;}
-      files.push({path,stamp:hash(JSON.stringify([tracked?.slice(1,8),digest]))});
+      const kind=!tracked || tracked[1].includes("A") ? "new" : digest==="absent" ? "deleted" : "modified";
+      files.push({path,kind,stamp:hash(JSON.stringify([tracked?.slice(1,8),digest]))});
     }
     if (await git(root,statusArgs,options)!==status) complete=false;
   } catch {complete=false;}

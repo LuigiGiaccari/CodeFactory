@@ -352,7 +352,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (storedRequest.content.startsWith(savedPrefix)) storedRequest.modelDirectiveLength = savedPrefix.length;
   }
   const start = (session.messageOffset ?? 0) + session.messages.length;
-  let titleModel = start === 0 && !session.title && !input.sideQuestion && input.prompt?.trim()
+  let titleModel = !input.workspaceCheckTitle && start === 0 && !session.title && !input.sideQuestion && input.prompt?.trim()
     ? config.conversationTitle?.model : undefined;
   const messages = session.messages;
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
@@ -366,7 +366,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),...(promptStamp && {promptStamp}),
       ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
-    session.title ||= taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
+    session.title ||= input.workspaceCheckTitle || taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
     session.outcome = "in_progress";
     delete session.failure;
     await save();
