@@ -77,3 +77,30 @@ test("draft matches in inline examples and fenced blocks can be protected withou
   const hits=[...source.matchAll(/gate/g)].map(m=>({start:m.index}));
   assert.deepEqual(outsidePromptCode(source,hits,4),[hits[0],hits[4]]);
 });
+
+test("explicit clock choices preserve the remaining search and leave literal queries untouched",()=>{
+  for (const join of [",",", "," or "]) {
+    const source="check 9:20"+join+"10:05";
+    const parsed=readScheduleClocks(source);
+    assert.equal(parsed.list,true);
+    assert.equal(parsed.phrase,"check");
+    assert.deepEqual(parsed.clocks.map(minutes),[560,605]);
+    assert.deepEqual(readScheduleClocks(source,true),{phrase:source,clocks:[]});
+  }
+  assert.deepEqual(readScheduleClocks("09:20,10:05,11:30").clocks.map(minutes),[560,605,690]);
+  for (const phrase of ["north or south 9:20 10:05","9:20-10:05","9:20 or 10:05:99"])
+    assert.ok(!readScheduleClocks(phrase).list);
+});
+
+test("protected prose spans distinguish labels, destinations, links, code, quoted lines and attached paths",()=>{
+  const {outsidePromptCode,promptProtectedRanges}=require("../media/transcript-find.js");
+  const source="[gate](docs/gate.md) https://gate.org?q=gate\n> > gate\n    gate = active\n@gate.js";
+  const hits=[...source.matchAll(/gate/g)].map(({index})=>({start:index,source:index}));
+  const references=promptProtectedRanges(source,hits,4,new Map([[{token:"@gate.js"},source.indexOf("@gate")]]));
+  assert.equal(hits[0].destination,undefined);
+  assert.ok(hits[1].destination);
+  assert.deepEqual(references.urls[0].hits,[hits[2],hits[3]]);
+  assert.ok(hits[4].quoted);
+  assert.deepEqual(outsidePromptCode(source,hits,4),hits.filter(hit=>hit!==hits[5]));
+  assert.deepEqual(references.paths[0].hits,[hits[6]]);
+});

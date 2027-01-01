@@ -1,3 +1,28 @@
+// Expanding any interval is bounded, including IDs beyond Number.MAX_SAFE_INTEGER.
+function projectRecordList(value) {
+  const parts=value.split(/\s*(?:[,;]|\bor\b)\s*/i);
+  if (!parts.every(part=>/^\d+(?:\s*[-–]\s*\d+)?$/.test(part))) return;
+  const ids=new Set(), repeated=new Set(), append=id=>ids.has(id) ? repeated.add(id) : ids.add(id);
+  let range=false;
+  for (const [index,part] of parts.entries()) {
+    const [left,right]=part.split(/\s*[-–]\s*/);
+    range ||= !!right;
+    const width=left.startsWith("0") ? left.length : 0;
+    const last=BigInt(right || left);
+    if (BigInt(left)>last) return {reverse:value.replace(part,right+"-"+left)};
+    for (let n=BigInt(left);n<=last;n++) {
+      const id=right ? String(n).padStart(width,"0") : left;
+      if (!ids.has(id) && ids.size===16) return {ids:[...ids],range,rest:[
+        right && n<last ? id+"-"+right : id,...parts.slice(index+1)
+      ].join(", ")};
+      append(id);
+    }
+  }
+  if (range || parts.length>1) return {ids:[...ids],range,repeated:[...repeated]};
+}
+
+if (typeof module!=="undefined") module.exports={projectRecordList};
+
 function createProjectActions(by, api, showProjects, openChat, openRename, actionsButton, navigation) {
   const detail = by("projectContents"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
@@ -47,24 +72,62 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const allowWords=()=>!["turn","work"].includes(match.value);
   const positions=new Map();
   const workOffer=by("projectSearchWork"), suggestions=by("projectSuggestions");
-  const rowOption=()=>allowWords() && words.checked && /[\s,-]/.test(search.value.trim());
+  const rowOption=()=>allowWords() && words.checked && /[\s,;–-]/.test(search.value.trim());
   // Suggest a bounded set. Never reinterpret code-like IDs until the user accepts.
-  function idList(value) {
-    const range=/^(\d+)\s*[-–]\s*(\d+)$/.exec(value);
-    if (range) {
-      const first=Number(range[1]),last=Number(range[2]);
-      if (!Number.isSafeInteger(last) || last<=first || last-first>=16) return;
-      const width=range[1].startsWith("0") ? range[1].length : 0;
-      return {ids:Array.from({length:last-first+1},(_,i)=>String(first+i).padStart(width,"0")),range:true};
+  let inputOrder=false;
+  function orderedRecords() {
+    if (!inputOrder) return;
+    const ids=search.value.match(/\d+/g);
+    if (!ids || !eitherIds(search.value)) return;
+    return results.flatMap(hit=>(hit.snippet.rowKeys || []).map((key,occurrence)=>({hit,key,occurrence})))
+      .sort((a,b)=>ids.indexOf(a.key)-ids.indexOf(b.key));
+  }
+  function recordAction(text,run) {
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="side-small";
+    button.textContent=text;
+    button.onclick=run;
+    suggestions.append(button);
+    return button;
+  }
+  function showRecords(incomplete) {
+    const ids=[...new Set(search.value.match(/\d+/g))];
+    const found=new Set(results.flatMap(hit=>hit.snippet.matchedIds || hit.snippet.rowKeys || []));
+    const absent=ids.filter(id=>!found.has(id));
+    const label=document.createElement("span");
+    label.className="side-muted";
+    label.textContent=(ids.length-absent.length)+" of "+ids.length+" IDs found"+(absent.length ?
+      " · "+(incomplete ? "Not found yet" : "Missing")+" "+absent.join(", ") : "");
+    suggestions.append(label);
+    if (absent.length) {
+      const copy=recordAction("Copy unmatched",async()=>{
+        try {await api.copyText(absent.join("\n"));copy.textContent="Copied unmatched IDs";}
+        catch {copy.textContent="Retry copy";}
+      });
     }
-    const ids=[...new Set(value.split(/\s*(?:,|\bor\b)\s*/i))];
-    if (ids.length>1 && ids.length<=16 && ids.every(v=>/^\d+$/.test(v))) return {ids};
+    if (activeSearch || incomplete || navigation.matchCount(results)<2) return;
+    const order=recordAction(inputOrder ? "Use source order" : "Use input order",()=>{
+      inputOrder=!inputOrder;
+      const records=orderedRecords();
+      order.textContent=inputOrder ? "Use source order" : "Use input order";
+      order.setAttribute("aria-pressed",String(inputOrder));
+      for (const list of chats.querySelectorAll(".project-id-jumps")) {
+        const nodes=Array.from(list.children);
+        nodes.sort((a,b)=>inputOrder ? ids.indexOf(a.textContent)-ids.indexOf(b.textContent) :
+          Number(a.dataset.source)-Number(b.dataset.source));
+        list.append(...nodes);
+      }
+      if (records?.length) openHit(records[0].hit,records[0].occurrence);
+      else navigation.updateSearchNavigation();
+    });
+    order.setAttribute("aria-pressed",String(inputOrder));
   }
   search.addEventListener("paste",event=>{
     const value=event.clipboardData?.getData("text/plain")?.trim();
     if (!value || !/[\n\r]/.test(value) || !/^\d+(?:\s*\r?\n\s*\d+)+$/.test(value)) return;
     const list=value.split(/\s+/).join(", ");
-    if (list.length>search.maxLength || !idList(list)) return;
+    if (list.length>search.maxLength || !projectRecordList(list)) return;
     event.preventDefault();
     search.setRangeText(list,search.selectionStart,search.selectionEnd,"end");
     search.oninput();
@@ -526,6 +589,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
                 jump.type="button";
                 jump.className="side-small";
                 jump.textContent=key;
+                jump.dataset.source=String(i);
                 jump.title="Focus match "+(i+1)+" · "+key;
                 jump.onclick=()=>openHit(chat,i);
                 jumps.append(jump);
@@ -571,7 +635,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         action.textContent=label+" · "+hits+(alternate.truncated ? "+" : "")+
           (changes.sameRow ? hits===1 ? " row" : " rows" : hits===1 ? " match" : " matches");
         action.onclick=()=>{
-          if (eitherIds(text)) originalIds={query,partial:prefixes.checked,target:text};
+          if (eitherIds(text)) originalIds={query,partial:prefixes.checked,target:text,rest:list?.rest};
           search.value=text;
           if (changes.wholeWord) whole.checked=true;
           if (changes.numberPrefixes!==undefined) prefixes.checked=changes.numberPrefixes;
@@ -581,24 +645,40 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         };
         suggestions.append(action);
       }
-      const list=options.flags.sameRow && idList(query);
+      const list=options.flags.sameRow && projectRecordList(query);
+      function revise(text) {
+        search.value=text;
+        search.oninput();
+        search.focus();
+      }
       if (list && !continuation && !append) {
-        const label=list.range ? "Search range · "+list.ids.length+" IDs" :
-          list.ids.length===2 ? "Either ID" : "Any of "+list.ids.length+" IDs";
-        await suggest(label,'"'+list.ids.join('" OR "')+'"',{sameRow:true,numberPrefixes:false});
-        if (ticket!==historyRequest) return;
-      } else if (options.flags.sameRow && query===originalIds?.target) {
-        const reset=document.createElement("button");
-        reset.type="button";
-        reset.className="side-small";
-        reset.textContent="Restore original query · “"+originalIds.query+"”";
-        reset.onclick=()=>{
-          search.value=originalIds.query;
-          prefixes.checked=originalIds.partial;
-          search.oninput();
-          search.focus();
-        };
-        if (!suggestions.childElementCount) suggestions.append(reset);
+        if (list.reverse) {
+          recordAction("Reversed range · Swap bounds to "+list.reverse,()=>revise(list.reverse));
+        } else {
+          const label=list.rest ? "Limit 16 IDs · Search first batch" : list.range ? "Search range · "+list.ids.length+" IDs" :
+            list.ids.length===2 ? "Either ID" : "Any of "+list.ids.length+" IDs";
+          const text='"'+list.ids.join('" OR "')+'"';
+          if (text.length<=search.maxLength && (list.ids.length>1 || list.rest)) {
+            const count=suggestions.childElementCount;
+            await suggest(label,text,{sameRow:true,numberPrefixes:false});
+            if (ticket!==historyRequest) return;
+            if (list.rest && suggestions.childElementCount===count)
+              recordAction(label,()=>{ originalIds={query,partial:prefixes.checked,target:text,rest:list.rest};revise(text); });
+          }
+          if (text.length>search.maxLength) suggestions.append("Split this list into shorter searches. ");
+          suggestions.append(list.ids.length+" unique · "+list.ids.join(", "));
+          if (list.repeated?.length) recordAction("Remove repeats · "+list.repeated.join(", "),()=>revise(list.ids.join(", ")));
+        }
+      } else if (options.flags.sameRow && eitherIds(query)) {
+        suggestions.replaceChildren();
+        if (query===originalIds?.target) {
+          if (originalIds.rest) recordAction("Next batch · "+originalIds.rest,()=>revise(originalIds.rest));
+          recordAction("Restore original query · “"+originalIds.query+"”",()=>{
+            prefixes.checked=originalIds.partial;
+            revise(originalIds.query);
+          });
+        }
+        showRecords(!!(result.truncated || continuation || missing.size));
       } else if (!continuation && !append && options.flags.sameRow && !query.includes('"')) {
         const bound=query.replace(/(\S+)\s+(\d+)$/u,'"$1 $2"');
         if (bound!==query) await suggest("Keep "+bound.slice(bound.indexOf('"'))+" together",bound,{sameRow:true,numberPrefixes:false});
@@ -701,6 +781,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     search.focus();
   };
   search.oninput = () => {
+    inputOrder=false;
     positions.clear();
     if (!search.value.trim()) activeSearch=undefined;
     resetChoices();
@@ -1091,7 +1172,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   window.addEventListener("focus",() => void refreshHistory());
   return {
     openHit,remember,resume,back,inspect,showMenu,updateAvailability,closeDetail,
-    ordering:()=>numberQuery() && sort.value==="exact" ? "Exact numbers first" : "Newest first",
+    orderedRecords,
+    ordering:()=>inputOrder ? "Input order" : numberQuery() && sort.value==="exact" ? "Exact numbers first" : "Newest first",
     messages:()=>results.map(hit=>({group:hit,hit})),
     get continuation(){ return continuation; },
     get pending(){ return !!pendingSearch; },

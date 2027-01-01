@@ -124,6 +124,18 @@
     {id:"findDraft",label:"Find in current draft",aliases:"search draft prompt composer",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"filters",label:"Manage saved filters",aliases:"saved filter rules sidebar",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
     {id:"pinCurrent",label:"Pin current chat",aliases:"pin unpin conversation",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
+    ...[
+      ["shareChat","Share this conversation","send share chat transcript"],
+      ["chatLink","Copy link to chat","copy conversation url address"],
+      ["reviewCurrent","Mark as reviewed","return to review unreviewed current chat"]
+    ].map(([id,label,aliases])=>({id,label,aliases,scope:"Conversation",section:"Navigation",target:by("sideConversations")})),
+    ...[
+      ["searchArchive","Search archived chats","find archived messages"],
+      ["recentChats","Recent chats","show latest recent conversations"],
+      ["unreadChats","Show unread chats","view unread conversations"]
+    ].map(([id,label,aliases])=>({id,label,aliases,scope:"Workspace",section:"Navigation",target:by("sideConversations")})),
+    {id:"callHistory",label:"Inference history",aliases:"call history model calls usage",scope:"Conversation",section:"Activity and context",target:by("openInsights")},
+    {id:"failedCalls",label:"Review failed inference calls",aliases:"show failed calls model errors",scope:"Conversation",section:"Activity and context",target:by("openInsights")},
     {id:"browseArchive",label:"Browse archived chats",aliases:"archive unarchive restore historical conversations",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
     {id:"browseProjects",label:"Projects",aliases:"project go to workspace groups",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
     {id:"failedCommands",label:"Review failed commands",aliases:"errors logs command output",scope:"Conversation",section:"Activity and context",target:by("sideConversations")},
@@ -240,6 +252,15 @@
   const wantsUnpin=()=>/\bunpin\b/i.test(input.value);
   function requestedAction() {
     const query=shortcutQuery(input.value);
+    if (/^(?:review |show |view )?failed (?:model |inference )?calls?$/.test(query)) return "failedCalls";
+    if (/^(?:review |show |view )?failed (?:terminal )?commands?$/.test(query)) return "failedCommands";
+    if (/^(?:open |show |view )?(?:(?:model |inference )?calls? history|inference history|(?:model|inference) calls)$/.test(query)) return "callHistory";
+    if (/^(?:mark (?:as )?reviewed|return to review)$/i.test(input.value.trim())) return "reviewCurrent";
+    if (/^share (?:this |current )?(?:conversation|chat)$/.test(query)) return "shareChat";
+    if (/^copy (?:link to (?:this |current )?(?:conversation|chat)|(?:conversation|chat) link)$/.test(query)) return "chatLink";
+    if (/^(?:show |view |open )?unread (?:chats|conversations)$/.test(query)) return "unreadChats";
+    if (/^(?:show |view |open )?recent (?:chats|conversations)$/.test(query)) return "recentChats";
+    if (/^(?:search|find)(?: in)? archived (?:chats|messages|conversations)$/.test(query)) return "searchArchive";
     const panel=/^(?:open|view|show|go to) (?:the )?(settings|bookmarks|drafts|project|projects)$/.exec(query);
     if (panel) return {settings:"settingsToggle",bookmarks:"showBookmarks",drafts:"draftsToggle",project:"workspaceJump",projects:"workspaceJump"}[panel[1]];
     if (/^(?:go )?back$/.test(query)) return "previousActiveChat";
@@ -256,6 +277,8 @@
   // Reply excerpts and current chat names are previews, never search terms.
   const searchLabel=action=>["copyLatest","searchProject","startAsk"].includes(action.id) ? action.label : actionName(action);
   function actionName({id,label,target,theme}) {
+    if (id==="reviewCurrent") return currentChat().reviewed ? "Return to review · Reviewed" : label;
+    if (id==="failedCalls") return label+" · "+(by("usageFailureLink").hidden ? "0" : by("usageFailureCount").textContent.match(/[\d,]+/)?.[0] || "0");
     if (id==="pinCurrent" && wantsUnpin() && !currentChat().pinned) return "Already unpinned · Browse pinned chats";
     if (id==="toggleSidebar") return sidebarSatisfied() ?
       (target.getAttribute("aria-expanded")==="true" ? "Sidebar already visible · Focus sidebar" : "Sidebar already hidden · Focus conversation") :
@@ -380,6 +403,9 @@
     return !!wanted && by("sideQuestion").checked===((wanted[1] || wanted[2])==="on");
   }
   function unavailable({target,requirement,setting,id}) {
+    if (["shareChat","chatLink","reviewCurrent"].includes(id) && !currentChat()[id])
+      return id==="reviewCurrent" ? "No finished result to review." : conversation;
+    if (id==="failedCalls" && by("usageFailureLink").hidden) return "No failed inference calls recorded.";
     if (target.id==="sideLabel" && sideStateSatisfied()) return "No change needed.";
     if (id==="pinCurrent" && !currentChat().toggle) return conversation;
     if (id==="browseArchive" && by("sideArchive").hidden) return "No archived chats.";
@@ -447,6 +473,22 @@
       query.focus();
       return;
     }
+    if (["shareChat","chatLink","reviewCurrent"].includes(action.id)) {currentChat()[action.id]?.();return;}
+    if (action.id==="callHistory" || action.id==="failedCalls") {
+      by("openInsights").click();
+      if (action.id==="failedCalls") by("usageFailureLink").click();
+      else {
+        const panel=by("usageInferenceDetails");
+        panel.open=true;
+        panel.querySelector("summary").focus();
+        panel.scrollIntoView({block:"start"});
+      }
+      return;
+    }
+    if (["searchArchive","unreadChats","recentChats"].includes(action.id)) {
+      document.dispatchEvent(new CustomEvent("palette-library",{detail:action.id}));
+      return;
+    }
     if (action.id==="pinCurrent") {
       const current=currentChat();
       if (wantsUnpin() && !current.pinned || current.pinned && /^pin (?:this |current )?(?:chat|conversation)$/i.test(input.value.trim())) document.dispatchEvent(new CustomEvent("palette-library",{detail:"pinned"}));
@@ -511,6 +553,8 @@
     const text = label.toLowerCase();
     for (const term of terms) {
       for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) {
+        if (/^(in|to|a|an|the|of|as|on|or|at|by)$/.test(term) &&
+            (/\w/.test(text[at-1] || "") || /\w/.test(text[at+term.length] || ""))) continue;
         const range = new Range();
         range.setStart(name.firstChild,at);
         range.setEnd(name.firstChild,at+term.length);
@@ -521,6 +565,8 @@
     const descriptions = [];
     const title=by("sessions").selectedOptions[0]?.textContent || "New chat";
     const scopeHint={
+      reviewCurrent:title+" · "+(currentChat().reviewed ? "Reviewed" : currentChat().reviewCurrent ? "Awaiting review" : "No result"),
+      shareChat:title,chatLink:title,searchArchive:"Search message text and titles · All projects",
       ...(["pinCurrent","renameChat","deleteChat","troubleshoot","exportChat"].includes(requestedAction()) && {[requestedAction()]:"This chat · "+title}),
       startAsk:"Ask mode for this chat · Read only until you switch modes",
       startAct:"Act in this chat · "+by("actPermissions").textContent.trim(),
@@ -598,6 +644,7 @@
       .replace(/^move (?:the )?files panel$/,"files placement")
       .replace(/^files$/,"file browser");
     const chatSearch=entered.startsWith("search ") && (phrase==="search messages" || phrase==="find in this conversation");
+    const ambiguousFailure=phrase==="failed";
     const scopeChoice=/^read[ -]only$/.test(phrase);
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
@@ -615,7 +662,8 @@
         else direct.push(action);
         continue;
       }
-      if (scopeChoice || chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) {
+      if (ambiguousFailure && !["failedCommands","failedCalls"].includes(action.id)) continue;
+      if (ambiguousFailure || scopeChoice || chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) {
         if (scopeChoice && !["startAsk","sideLabel","actPermissions"].includes(actionId(action))) continue;
         const reason=unavailable(action);
         if (!reason) direct.push(action);
@@ -723,7 +771,7 @@
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
     const empty=!runnable.length && !blocked.size;
-    by("commandStatus").textContent=scopeChoice ? "Choose how long read-only access should last." : empty ? "No matching actions." : "";
+    by("commandStatus").textContent=ambiguousFailure ? "Choose inference calls or terminal commands." : scopeChoice ? "Choose how long read-only access should last." : empty ? "No matching actions." : "";
     by("actionCount").textContent=runnable.length ? executable+(executable===1 ? " action" : " actions") : "";
     const jump=by("jumpFromActions"), term=input.value.trim();
     jump.hidden=!term || !empty;
@@ -762,7 +810,7 @@
     }
     if (!keepSelection) list.scrollTop=0;
     fitRows(list,'[role="option"]');
-    select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length && !scopeChoice ? 0 : -1);
+    select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length && !scopeChoice && !ambiguousFailure ? 0 : -1);
     showScrollEdges(list);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });

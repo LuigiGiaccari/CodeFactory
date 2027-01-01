@@ -680,3 +680,13 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .tree-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px }
 .tree-pair > div { min-width:0; background:#8881; padding:6px }
 #treeOverlapResult button { margin:4px }
+#permissionStatus { white-space: pre-line; overflow-wrap:anywhere }
+#permissionReview small { display:block; overflow-wrap:anywhere }
+#jobSteps:not([hidden]), #jobPairReview:not([hidden]) { max-height:11em; overflow:auto; overflow-wrap:anywhere; padding:6px; border:1px solid var(--vscode-panel-border,currentColor) }
+#jobSteps button,#jobPairReview button { margin:2px }
+#treeOverlapResult label.tree-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px; width:auto }
+#treeOverlapResult .tree-filter input { width:auto; flex:none; margin:0 }
+.overlap-changes { margin-block:6px; padding:6px; border-left:2px solid currentColor }
+#jobsDialog #jobLogMatches { align-self:center; font-variant-numeric:tabular-nums }
+#jobPassingLog summary,#failedRunHeading { position:sticky; top:0; z-index:1; padding:4px; background:var(--vscode-editor-background); font-weight:600 }
+#jobComparison .tree-pair pre { overflow:auto; max-height:16em; white-space:pre-wrap }

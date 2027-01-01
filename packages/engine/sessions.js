@@ -191,7 +191,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const blocks = role === "assistant" ? replyBlocks(text,rows) : [text];
     const hasTerms=values=>eitherIds ? values.some(value=>anchor.test(value)) : words.every(term=>values.some(value=>term.test(value)));
     if ((allWords || messageWords) && !hasTerms(blocks)) return;
-    let splitRows=false, matchingRows;
+    let splitRows=false, matchingRows, matchedIds;
     if (allWords && (sameRow || words.length>1) && rows.length) {
       // Use the rendered table structure so inline Markdown, empty cells and
       // escaped pipes cannot move a term into another record.
@@ -201,6 +201,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
         cells.get(key).push(blocks[i]);
       });
       matchingRows=new Set([...cells.keys()].filter(key=>hasTerms(cells.get(key))));
+      if (eitherIds) matchedIds=terms.filter((term,i)=>blocks.some((block,j)=>matchingRows.has(rows[j]) && words[i].test(block)));
       splitRows=!matchingRows.size && hasTerms(blocks.filter((_,i)=>rows[i]));
     }
     if (sameRow && !matchingRows?.size) {
@@ -217,7 +218,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
         if (sameRow) {
           // One stop per record, even when the anchor repeats in that row.
           // The archive reader joins blocks with two newlines instead of a space.
-          if (eitherIds && !archivedOnly && count<=16) (snippet.rowKeys??=[]).push(found[0]);
+          if (eitherIds && !archivedOnly) (snippet.rowKeys??=[]).push(found[0]);
           if (archivedOnly) (snippet.rowAnchors??=[]).push(offset+i+found.index);
           matchingRows.delete(rows[i]);
           break;
@@ -226,6 +227,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       offset+=block.length+1;
     }
     // Keep result paging bounded by messages, even for a frequent term in a long log.
+    if (matchedIds) snippet.matchedIds=matchedIds;
     if (splitRows) snippet.splitRows=true;
     if (count>1) snippet.occurrences=count;
     return snippet;

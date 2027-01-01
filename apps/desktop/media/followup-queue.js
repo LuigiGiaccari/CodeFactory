@@ -22,7 +22,44 @@ function editedQueueText(raw,display,selection,pasted) {
 function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext,currentText,fileScope,queueWithFiles,continueQueue}) {
   const list = by("pendingTurns"), header = by("followupQueueHeader"), toggle = by("pauseFollowups");
   const removed=by("removedFollowup"), undo=by("undoFollowupRemoval");
-  let removal, removalTimer, attachmentNotice;
+  const removals=[], parkedRemovals=new Map();
+  function changeRemovalScope(next) {
+    if (key && removals.length) {
+      // A pending file removal still belongs to this tab until its own Undo window expires.
+      const saved=removals.splice(0), keyAtRemoval=key;
+      const timer=setTimeout(()=>{
+        parkedRemovals.delete(keyAtRemoval);
+        for (const entry of saved) releaseRemoval(entry);
+      },30000);
+      parkedRemovals.set(key,{saved,timer});
+    }
+    const parked=parkedRemovals.get(next);
+    if (parked) {
+      clearTimeout(parked.timer);
+      parkedRemovals.delete(next);
+      removals.push(...parked.saved);
+    }
+    showRemoval();
+  }
+  let removalTimer, attachmentNotice, discardedEdit;
+  function excerpt(item,items) {
+    const prefix=item.text.slice(0,32);
+    let common=0;
+    for (const other of items) {
+      if (other.id===item.id || !other.text.startsWith(prefix) || other.text===item.text) continue;
+      let i=prefix.length;
+      while (i<item.text.length && item.text[i]===other.text[i]) i++;
+      common=Math.max(common,i);
+    }
+    const start=Math.max(0,common-12);
+    return (start ? "…" : "")+item.text.slice(start,start+68).trim()+(item.text.length>start+68 ? "…" : "");
+  }
+  function sameFiles(a,b) {
+    return (a.attachments?.length || 0)===(b.attachments?.length || 0) && (a.attachments || []).every((file,i)=>{
+      const other=b.attachments[i];
+      return file.contentKey && file.contentKey===other.contentKey && file.kind===other.kind && file.label===other.label;
+    });
+  }
   let key, paused = false, expanded, expandedFiles, edit, state, lastRender, working=false, scopeGeneration=0;
   const controls = new Map();
   function store(suffix,value) {
@@ -30,7 +67,8 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   }
   function selectScope(next,adoptFrom) {
     if (key!==next && key!==adoptFrom) {
-      finishRemoval();
+      changeRemovalScope(next);
+      discardedEdit=undefined;
       scopeGeneration++;
       attachmentNotice=undefined;
     }
@@ -110,15 +148,15 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     }
     by("queueLinePrevious").onclick=()=>operate(()=>readPage(Math.max(1,start-128),start-1,true));
     by("queueLineNext").onclick=()=>operate(()=>readPage(complete+1,complete+128));
-    by("queueLineFind").onsubmit=event=>{
-      event.preventDefault();
+    const previous=by("queueFindPrevious");
+    const find=backward=>{
       const term=query.value;
       if (!term) {query.focus();return;}
       void operate(async()=>{
-        if (search?.term!==term || (page.truncated && matchIndex>=search.matches.length)) {
+        if (search?.term!==term || (!backward && page.truncated && matchIndex>=search.matches.length && search.more)) {
           let found;
           const more=search?.term===term && search.more;
-          const base=more ? search.base+search.matches.length : 0;
+          const prior=more ? search.matches : [];
           if (page.truncated) found=(await request("findLines",{query:term,more})).found;
           else {
             const pattern=new RegExp(RegExp.escape(term),"giu");
@@ -127,19 +165,27 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
               for (const hit of row.matchAll(pattern)) matches.push({line:start+i,column:hit.index+1});
             found={matches};
           }
-          search={term,base,...found};matchIndex=0;
+          search={term,...found,matches:prior.concat(found.matches)};matchIndex=prior.length;
         }
-        const {base,matches,truncated}=search;
+        const {matches,truncated}=search;
         if (!matches.length) {match.textContent=truncated ? "No match in the searched lines" : "No match";return;}
-        const index=matchIndex++%matches.length, hit=matches[index];
+        const index=(matchIndex+(backward ? matches.length-(matchIndex ? 2 : 1) : 0))%matches.length, hit=matches[index];
+        matchIndex=index+1;
         if (hit.line<start || hit.line>complete) await readPage(hit.line,hit.line+127);
         const offset=offsets[hit.line-start]+hit.column-1;
         if (!search || !Number.isFinite(offset) || source.value.slice(offset,offset+term.length).toLowerCase()!==term.toLowerCase())
           throw Error("The source changed. Search again.");
-        match.textContent=(base+index+1)+" of "+(base+matches.length)+(truncated ? "+" : "");
+        match.textContent=(index+1)+" of "+matches.length+(truncated ? "+" : "");
         source.focus();source.setSelectionRange(offset,offset+term.length);fromSource();
         source.scrollTop=Math.max(0,(hit.line-start-2)*parseFloat(getComputedStyle(source).lineHeight));
       });
+    };
+    by("queueLineFind").onsubmit=event=>{event.preventDefault();find(false);};
+    previous.onclick=()=>find(true);
+    query.onkeydown=source.onkeydown=event=>{
+      if (event.key==="Enter" && (event.shiftKey || event.target===source)) {
+        event.preventDefault();find(event.shiftKey);
+      }
     };
     query.oninput=()=>{search=undefined;match.textContent="";};
     source.onscroll=()=>{gutter.scrollTop=source.scrollTop;};
@@ -147,6 +193,12 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     first.oninput=last.oninput=()=>{
       if (!validate()) return;
       const a=first.valueAsNumber,b=last.valueAsNumber;
+      if (search?.matches.length) {
+        const index=search.matches.findIndex(hit=>hit.line>=a && hit.line<=b);
+        if (index>=0) {
+          matchIndex=index+1;match.textContent=matchIndex+" of "+search.matches.length+(search.truncated ? "+" : "");
+        } else match.textContent="No loaded hit in selection · last "+matchIndex+" of "+search.matches.length;
+      }
       if (a>=start && b<=complete) {
         source.setSelectionRange(offsets[a-start],offsets[b-start+1] ?? source.value.length);
         source.scrollTop=Math.max(0,(a-start-2)*parseFloat(getComputedStyle(source).lineHeight));
@@ -163,6 +215,8 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     dialog.oncancel=event=>{if (busy) event.preventDefault();};
     by("queueLineCancel").onclick=()=>{if (!busy) dialog.close();};
     query.value=match.textContent="";first.value=last.value="1";
+    const items=getItems(), position=creating ? items.length+1 : items.findIndex(it=>it.id===item.id)+1;
+    by("queueLineTarget").textContent="Follow-up "+position+" · "+excerpt(item,items);
     display(lines.page);
     const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
     dialog.showModal();
@@ -174,9 +228,12 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   async function inspect(preview) {
     const dialog=by("queuePreviewDialog"), image=by("queuePreviewImage");
     const textPreview=attachmentTextPreview(by("queuePreviewText"),by("queuePreviewSource"),by("queuePreviewMarkdown"));
-    by("queuePreviewHeading").textContent=preview.name;
+    const numbers=by("queuePreviewNumbers");
+    numbers.hidden=!preview.startLine;
+    numbers.textContent=preview.startLine ? Array.from({length:preview.endLine-preview.startLine+1},(_,i)=>preview.startLine+i).join("\n") : "";
+    by("queuePreviewHeading").textContent=preview.name+(preview.startLine ? " · lines "+preview.startLine+"–"+preview.endLine : "");
     by("queuePreviewText").textContent=preview.text || preview.caption || "";
-    textPreview(preview.format);
+    textPreview(preview.startLine ? "source" : preview.format);
     image.hidden=!preview.image;
     if (preview.image) {image.src=preview.image;image.alt=preview.name;}
     const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
@@ -193,6 +250,8 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       if (!state.runningKey || !state.canQueue) return;
       item={id:crypto.randomUUID(),fileScope:fileScope(),kind:"queue",text:currentText(),turnKey:state.runningKey};
     } else item={...item,fileScope:item.fileScope || fileScope()};
+    const editor=edit && controls.get(edit.id+":input");
+    const cursor=editor && [editor.selectionStart,editor.selectionEnd];
     working=true;
     render(state);
     try {
@@ -234,54 +293,65 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         const target=action==="attachmentPreview" ? "preview-"+attachmentId : action==="removeAttachment" ? "files" : "attach-menu";
         focus(item.id,target);
       }
+      if (cursor && edit?.id===item.id && generation===scopeGeneration) {
+        const input=controls.get(item.id+":input");
+        input?.focus(); input?.setSelectionRange(...cursor);
+      }
       continueQueue();
     }
   }
   for (const [id,type] of pickers) by(id).onclick=()=>manageFiles(type);
-  function finishRemoval(restore=false) {
-    if (!removal) return;
+  function releaseRemoval({item},restore=false) {
+    const generation=scopeGeneration;
+    if (item.attachments?.length) void files(item,restore ? "commit" : "abandon").catch(error=>{
+      if (generation===scopeGeneration) by("status").textContent=error.message;
+    });
+  }
+  function clearRemovals() {
+    for (const entry of removals.splice(0)) releaseRemoval(entry);
+    showRemoval();
+  }
+  function showRemoval() {
     clearTimeout(removalTimer);
     undo.onblur=null;
-    const {item}=removal, generation=scopeGeneration;
-    removal=undefined;
-    removed.hidden=true;
-    if (item.attachments?.length) {
-      void files(item,restore ? "commit" : "abandon").catch(error=>{
-        if (generation===scopeGeneration) by("status").textContent=error.message;
-      });
-    }
+    const entry=removals.at(-1);
+    removed.hidden=!entry;
+    if (!entry) return;
+    const count=entry.item.attachments?.length || 0;
+    by("removedFollowupStatus").textContent="Removed #"+entry.position+" · "+entry.label+
+      (count ? " · "+count+(count===1 ? " file" : " files") : "")+
+      (removals.length>1 ? " · "+removals.length+" recoverable" : "");
+    removalTimer=setTimeout(()=>{
+      if (document.activeElement===undo) undo.onblur=clearRemovals;
+      else clearRemovals();
+    },30000);
   }
   function removeItem(item) {
     const items=getItems(), index=items.findIndex(other=>other.id===item.id);
-    finishRemoval();
+    if (removals.length>=10) releaseRemoval(removals.shift());
     // Earlier turns may dispatch while Undo is available. Anchor the gap to
     // its next row, or to the remaining predecessors if it was the last row.
-    removal={item,nextId:items[index+1]?.id,before:items.slice(0,index).map(other=>other.id)};
+    removals.push({item,nextId:items[index+1]?.id,before:items.slice(0,index).map(other=>other.id),
+      position:index+1,label:excerpt(item,items)});
     expanded=expandedFiles=undefined;
     if (attachmentNotice?.id===item.id && by("status").textContent===attachmentNotice.text)
       by("status").textContent="";
-    const count=item.attachments?.length;
-    by("removedFollowupStatus").textContent=count ?
-      "Follow-up removed with "+count+(count===1 ? " file." : " files.") : "Follow-up removed.";
-    removed.hidden=false;
+    showRemoval();
     setItems(items.filter(other=>other.id!==item.id));
-    removalTimer=setTimeout(()=>{
-      if (document.activeElement===undo) undo.onblur=()=>finishRemoval();
-      else finishRemoval();
-    },12000);
     const next=items[index+1] || items[index-1];
     // Let manageFiles re-enable the adjacent row before returning focus.
     if (next) queueMicrotask(()=>focus(next.id,"summary"));
     else by("prompt").focus();
   }
   undo.onclick=()=>{
-    if (!removal || undo.disabled) return;
-    const {item,nextId,before}=removal, items=getItems().slice();
+    if (!removals.length || undo.disabled) return;
+    const {item,nextId,before}=removals.at(-1), items=getItems().slice();
     const next=items.findIndex(other=>other.id===nextId);
     const index=next<0 ? items.findLastIndex(other=>before.includes(other.id))+1 : next;
     // Undo must never dispatch a message, even if the running turn has ended.
     setPaused(true);
-    finishRemoval(true);
+    releaseRemoval(removals.pop(),true);
+    showRemoval();
     items.splice(index,0,item);
     expanded=item.id;
     setItems(items);
@@ -321,12 +391,23 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   function finishEdit(save) {
     const {id,text} = edit;
     if (save && (!text.trim() || text.length>200000)) return;
+    const original=getItems().find(item=>item.id===id);
+    discardedEdit=!save && original && text!==original.text ? {...edit,original:original.text} : undefined;
     edit = undefined;
     store(".queueEdit","");
     if (save) setItems(getItems().map(item => item.id === id ? {...item,text} : item));
     else render(state);
     focus(id,"edit");
   }
+  by("recoverQueueEdit").onclick=()=>{
+    if (edit || !discardedEdit) return;
+    const item=getItems().find(item=>item.id===discardedEdit.id);
+    if (!item || item.text!==discardedEdit.original) return;
+    expanded=item.id;
+    const text=discardedEdit.text;
+    discardedEdit=undefined;
+    startEdit({...item,text});
+  };
   function liveSteering(item) {
     return !!state.runningKey && item.kind === "steer" && item.turnKey === state.runningKey;
   }
@@ -353,11 +434,13 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       by(ordinary).hidden=!!runningKey;
     }
     const items = getItems();
+    by("recoverQueueEdit").hidden=!!edit || !discardedEdit || !items.some(item=>item.id===discardedEdit.id && item.text===discardedEdit.original);
     undo.disabled=!!edit || working || items.length>=20;
     undo.title=items.length>=20 ? "The queue is full" : "Restore the follow-up and pause automatic sending";
     const oldFocus = document.activeElement;
     const cursor = oldFocus?.dataset?.queueAction === "input" ? [oldFocus.selectionStart,oldFocus.selectionEnd] : undefined;
     controls.clear();
+    if (!edit) by("send").removeAttribute("aria-label");
     header.hidden = list.hidden = !items.length;
     const manual = paused || held;
     by("followupQueueCount").textContent = String(items.length);
@@ -385,8 +468,20 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       text.className = "queue-preview";
       text.textContent = (liveSteer ? "Steering pending · " : "") + item.text;
       summary.append(position,text);
+      const short=excerpt(item,items);
+      if (!open && short.startsWith("…")) {
+        const distinction=document.createElement("span");
+        distinction.className="queue-difference"; distinction.textContent=short;
+        summary.append(distinction);
+      }
       summary.title=item.text;
       li.append(summary);
+      const duplicate=items.findIndex((other,i)=>i<index && other.text===item.text && sameFiles(other,item));
+      if (duplicate>=0) {
+        const badge=document.createElement("small");
+        badge.className="queue-duplicate";badge.textContent="Same as #"+(duplicate+1)+" · both queued";
+        li.append(badge);
+      }
       if (item.attachments?.length) {
         const label=item.attachments.length+(item.attachments.length===1 ? " file" : " files");
         const count=action(item.id,"files",label,()=>{
@@ -418,6 +513,12 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         input.dataset.queueId = item.id; input.dataset.queueAction = "input";
         controls.set(item.id+":input",input);
         const save = action(item.id,"save","Save",() => finishEdit(true));
+        save.setAttribute("aria-label","Save");
+        save.setAttribute("aria-keyshortcuts","Control+Enter");
+        const shortcut=document.createElement("kbd");
+        shortcut.textContent="Ctrl+Enter";save.append(" ",shortcut);
+        input.onfocus=()=>by("send").setAttribute("aria-label","Send current draft");
+        input.onblur=()=>by("send").removeAttribute("aria-label");
         let selection,pasted;
         input.onpaste=event=>{pasted=event.clipboardData?.getData("text/plain");};
         input.onbeforeinput=()=>{selection=[input.selectionStart,input.selectionEnd];};
@@ -439,6 +540,15 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
           }
         };
         li.append(input);
+        if (item.attachments?.length) {
+          const files=document.createElement("div");
+          files.className="queue-files";
+          for (const ref of item.attachments) {
+            const preview=action(item.id,"preview-"+ref.id,ref.label,()=>manageFiles("attachmentPreview",item,ref.id));
+            preview.setAttribute("aria-label","Preview "+ref.label); files.append(preview);
+          }
+          li.append(files);
+        }
         actions.append(save,action(item.id,"cancel","Cancel",() => finishEdit(false)));
       } else if (!liveSteer) {
         if (item.attachments?.length && expandedFiles===item.id) {
@@ -451,6 +561,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
             const remove=action(item.id,"remove-"+ref.id,"×",()=>manageFiles("removeAttachment",item,ref.id));
             preview.setAttribute("aria-label","Preview "+ref.label);
             remove.setAttribute("aria-label","Remove "+ref.label);
+            remove.title="Remove only "+ref.label+" from this follow-up";
             chip.append(preview,remove);
             files.append(chip);
           }
@@ -465,6 +576,24 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         const change = action(item.id,"edit","Edit",() => startEdit(item));
         change.title = "Edit follow-up and pause automatic sending";
         actions.append(change,up,down);
+        if (queued.length>1) {
+          const destination=document.createElement("select");
+          destination.setAttribute("aria-label","Move follow-up to position");
+          destination.add(new Option("Move to…",""));
+          queued.forEach((entry,i)=>{
+            const option=new Option(i===0 ? "First" : i===queued.length-1 ? "Last" : "Position "+(i+1),String(i+1));
+            option.disabled=entry===item;destination.add(option);
+          });
+          destination.disabled=working;
+          destination.onchange=()=>{
+            if (!destination.value || working || edit) return;
+            const ordered=queued.slice();ordered.splice(rank,1);ordered.splice(Number(destination.value)-1,0,item);
+            setItems(items.map(row=>liveSteering(row) ? row : ordered.shift()));
+            focus(item.id,"summary");
+            by("queueMovement").textContent="Moved to position "+(getItems().indexOf(item)+1);
+          };
+          actions.append(destination);
+        }
         const menu=document.createElement("div"), attach=action(item.id,"attach-menu","Attach ▾");
         attach.setAttribute("aria-label","Attach to follow-up");
         menu.className="queue-attach-menu workbench-menu";
@@ -478,7 +607,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         }));
         actions.append(attach,menu);
         if (index === 0 && !busy && canSend) actions.append(action(item.id,"send","Send next",sendNext));
-        const remove=action(item.id,"remove","×",() => {
+        const remove=action(item.id,"remove","Remove follow-up",() => {
           if (item.attachments?.length) return manageFiles("holdRemoval",item);
           removeItem(item);
         });

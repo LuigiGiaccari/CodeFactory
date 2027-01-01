@@ -151,9 +151,14 @@
     <section id="pastePlan" hidden>
       <label>Replace with <input type="text" id="pasteReplacement" placeholder="Enter new text" maxlength="2000"></label>
       <label><input id="pasteDelete" type="checkbox"> Delete matches</label>
+      <label><input id="pastePreserve" type="checkbox"> Preserve case</label>
+      <span class="paste-selector">
       <label><input id="pasteSelected" type="checkbox"> Selected only</label>
       <button type="button" id="pastePrevSelected" aria-label="Previous selected match" title="Previous selected match">↑</button>
       <button type="button" id="pasteNextSelected" aria-label="Next selected match" title="Next selected match">↓</button>
+      </span>
+      <button type="button" id="pasteSkipped">Skipped</button>
+      <button type="button" id="pasteWholePlan" hidden>Show all matches</button>
       <div id="pasteChoices"></div>
       <div id="pastePlanCount" role="status"></div>
       <button type="button" id="pasteMore" hidden>Show more</button>
@@ -184,6 +189,7 @@
   <div class="tools">
     <button type="button" id="pasteContinue" autofocus>Continue reviewing</button>
     <button type="button" id="pasteAsIs">Save text without replacements</button>
+    <button type="button" id="pasteHidden" hidden>Review hidden</button>
     <button type="button" id="pasteApplySave">Apply and save</button>
   </div>
 </dialog>
@@ -201,6 +207,8 @@
 <dialog id="chatRemovalDialog" aria-labelledby="chatRemovalHeading" aria-describedby="chatRemovalTitle chatRemovalHelp">
   <h2 id="chatRemovalHeading">Archive or delete this conversation?</h2>
   <p id="chatRemovalTitle"></p>
+  <div id="chatRemovalDetail" class="side-muted"></div>
+  <details id="chatRemovalDraft" hidden><summary>Review draft</summary><p></p></details>
   <p id="chatRemovalHelp">Restore an archived conversation from Archived chats. Deleting permanently removes the conversation and its draft.</p>
   <form method="dialog" class="tools"><button value="cancel" autofocus>Cancel</button><button value="archive">Archive</button><button value="delete">Delete permanently</button></form>
 </dialog>
@@ -409,6 +417,14 @@
       </div>
         <div id="callComparison" role="status" hidden></div>
       <div id="matchingUsage" role="status" hidden></div>
+      <div id="usageCauses" hidden>
+        <span id="failureCounts"></span>
+        <label>Reason <select id="failureCause" aria-label="Failure reason"></select></label>
+      </div>
+      <button id="copyMatchingCalls" type="button" hidden>Copy matching calls</button>
+      <button id="usageOverviewBack" type="button" class="side-small">Back to overview</button>
+      <details id="interveningCalls" hidden><summary></summary><ol></ol></details>
+      <button id="copyFailure" type="button">Copy failure details</button>
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <p id="proposedThreshold" role="status" hidden></p>
       <div id="exportCallOptions" popover="auto">
@@ -543,6 +559,13 @@
       <div class="prompt-match-options">
         <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
       </div>
+      <div id="promptSafety" hidden>
+        <label hidden><input type="checkbox" id="promptKeepLinks"> Keep link destinations</label>
+        <label hidden><input type="checkbox" id="promptKeepQuotes"> Keep quoted lines</label>
+        <label hidden><input type="checkbox" id="promptKeepPaths"> Keep linked paths</label>
+        <details id="promptSafeCode" hidden><summary>Protected lines</summary><pre></pre></details>
+        <div id="promptReferences"></div>
+      </div>
       <div id="promptFolded" hidden>
         <span id="promptFoldedCount" role="status"></span>
         <button id="promptFoldedPrevious" type="button" aria-label="Previous folded match">↑</button>
@@ -553,11 +576,15 @@
       <div id="promptReplaceRow" hidden>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
         <label><input id="promptPreserve" type="checkbox"> Preserve case</label>
+        <label id="promptDeleteMode"><input type="checkbox" id="promptDelete"> Delete</label>
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
         <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace match</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptIncluded" type="button" hidden>Review included</button>
         <button id="promptNewSearch" type="button" hidden>New search</button>
+        <button id="promptReviewEdits" type="button" hidden>Review changed lines</button>
+        <button id="promptFirstEdit" type="button" hidden>First change</button>
+        <div id="promptEditLog" hidden></div>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
         <button id="promptReach" type="button" title="Restrict replacements to the selected lines" hidden></button>
         <span id="promptReplaceStatus" role="status" hidden></span>
@@ -567,6 +594,7 @@
         <div id="promptIncludeTools" hidden>
           <button type="button" id="promptResult" aria-pressed="false">Result</button>
           <span id="promptResultTools" hidden>
+          <label hidden><input type="checkbox" id="promptShowDeletions" checked> Show removals</label>
             <label><input id="promptMarkChanges" type="checkbox" checked>Highlight</label>
             <button type="button" id="promptResultTop">Top</button>
             <button type="button" id="promptResultPrev">Previous change</button>
@@ -600,6 +628,7 @@
     <form id="composer" aria-label="Compose a message">
       <div class="recall-heading" role="status"><strong id="recalledTurn">Recalled prompt</strong> Text only <span id="promptRecallEdited" hidden>Edited</span></div>
       <div class="prompt-editor">
+        <div id="mentionInk" aria-hidden="true" hidden></div>
         <div id="promptFindHighlight" aria-hidden="true" hidden></div>
         <div id="pasteInk" aria-hidden="true" hidden></div>
         <textarea id="prompt" aria-label="Message" aria-describedby="suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
@@ -626,6 +655,7 @@
         <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
       </div>
+      <div id="pasteHistory"></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <div class="recall-confirmation">
@@ -644,6 +674,8 @@
         <div id="workflowPreview" role="status" hidden></div>
         <button id="workflowSendText" type="button" hidden>Send as text</button>
       </div>
+      <div id="mentionLinks" role="group" aria-label="File reference status" hidden></div>
+      <div id="mentionRecovery" hidden></div>
       <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button><button type="button" id="keepRemaining" hidden></button><button type="button" id="removeRemaining" hidden></button><button type="button" id="mentionRestoreChoices" hidden>Restore choices</button></span>
         <div id="mentionRetained" hidden></div><div id="mentionDecisions" hidden></div><output id="mentionProjection" hidden></output> <button type="button" id="mentionNextChoice" hidden>Next undecided</button> <button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="restoreMentionPath" hidden>Restore path</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div id="mentionDangling" hidden></div>
@@ -658,6 +690,8 @@
           <button type="button" id="pauseFollowups" aria-controls="pendingTurns">Pause queue</button>
         </div>
         <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
+        <button id="recoverQueueEdit" type="button" class="side-small" hidden>Undo discarded edit</button>
+        <span id="queueMovement" role="status" class="visually-hidden"></span>
         <div id="removedFollowup" hidden>
           <span role="status" id="removedFollowupStatus"></span>
           <button type="button" id="undoFollowupRemoval" aria-label="Undo follow-up removal">Undo</button>
@@ -810,6 +844,7 @@
   <p id="guideQuestion"></p>
   <div id="guideScan"><input id="guideName" aria-label="Workspace guide" placeholder="docs/testing.md"><input type="number" min="1" id="guideLine" aria-label="Optional line" placeholder="Line"><button id="guideFind">Scan locally</button></div>
   <p id="guideStatus" role="status"></p>
+  <div id="guideAdvice" hidden></div>
   <div id="guideBody">
     <details id="guideCoverage"><summary>Sources checked</summary><div id="guideSources"></div></details>
     <div id="guideList"></div>
@@ -870,6 +905,15 @@
   </div>
   <div class="decision-body">
     <div class="schedule-message"><label for="schedulePrompt">Message (required)</label></div>
+    <div id="schedulePasteOptions" hidden>
+      <button type="button" id="scheduleJustInstruction">Instruction only</button>
+      <button type="button" id="scheduleIncludePaste">Include pasted text</button>
+    </div>
+    <div id="scheduleReferences" hidden>
+      <small></small>
+      <button type="button" id="scheduleReviewFiles">Review files in draft</button>
+      <button type="button" id="scheduleTextOnly">Continue as plain text</button>
+    </div>
     <div class="schedule-time"></div>
     <details class="schedule-guidance"><summary>When the chat is closed or a run is missed</summary></details>
   </div>
@@ -939,6 +983,14 @@
             <button type="button" id="memoryPrevious">Previous match</button>
             <button type="button" id="memoryNext">Next match</button>
           </div>
+          <details id="memoryTools"><summary>Compare notes or test a question</summary>
+            <select id="noteCompare" aria-label="Compare with another saved note"></select>
+            <div id="notePair"></div>
+            <label>Sample question <input id="noteTrial" maxlength="2000" placeholder="Which forecast applies?"></label>
+            <button type="button" id="testNote">Preview saved notes</button>
+            <small>Local simulation for this folder using saved notes and the selected model. A real turn may have less room.</small>
+            <div role="status" id="noteMatches"></div>
+          </details>
           <div id="memoryDuplicate" role="status" hidden></div>
               <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
           <button type="button" id="memoryOpenFile">Open Markdown file</button>
@@ -987,7 +1039,7 @@
     <div id="bookmarkOptions">
       <select id="bookmarkMode" aria-label="Bookmark search mode"><option value="phrase">Phrase</option><option value="words">All words</option></select>
       <select id="bookmarkOrder" aria-label="Bookmark order"><option value="turn">Turn order</option><option value="recent">Recently edited</option></select>
-      <label><input id="bookmarkNumbers" type="checkbox"> Exact numbers</label>
+      <label><input id="bookmarkNumbers" type="checkbox"> Exact numbers <span id="bookmarkPrefixHint"></span></label>
       <label><input id="bookmarkQuestions" type="checkbox"> Show question</label>
     </div>
   </div>
@@ -1021,6 +1073,7 @@
     <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
     <button id="undoClearPassages" type="button" hidden>Undo clear hidden</button>
     <button id="passagesReset" type="button" hidden>Show all</button>
+    <button id="reviewVisiblePassages" hidden type="button"></button>
     <button id="reviewPassages" disabled type="button" aria-live="polite">Preview selected (0)</button>
   </div>
   <div id="passageReview" hidden>
@@ -1062,6 +1115,13 @@
   <div id="resumeTurnList"></div>
   <pre id="turnPreview" tabindex="0" aria-label="Full unsent prompt"></pre>
   <form method="dialog" class="tools"><button>Cancel</button></form>
+</dialog>
+<dialog id="mentionRange" aria-labelledby="mentionRangeTitle">
+  <h2 id="mentionRangeTitle">Review changed lines</h2>
+  <div role="status"></div>
+  <pre></pre>
+  <button type="button" id="mentionRangeCancel">Cancel</button>
+  <button type="button" id="mentionRangeApply">Replace excerpt</button>
 </dialog>
 <dialog id="mentionReadOnly" aria-labelledby="mentionReadHeading">
   <h2 id="mentionReadHeading"></h2>
@@ -1419,7 +1479,7 @@
   <div class="router-columns" aria-hidden="true"><span>Model</span><span>Input / output per 1M</span><span>Usable input</span></div>
   <div class="router-selected"><strong id="routerSelectedName"></strong><small id="routerSelectedDetails"></small></div>
   <details id="routerDetails"><summary>How routing works</summary></details>
-  <details id="routerSuggestions"><summary>Suggestion model</summary></details>
+  <details id="routerSuggestions"><summary>Suggestion model</summary><div id="suggestionLock" hidden></div></details>
 </template>
 <template id="desktopModelLayout">
   <button type="button" id="modelSampleFilter" data-filter="sample" aria-pressed="false" hidden>Fits sample</button>
@@ -1453,6 +1513,7 @@
       <details id="sampleCompare" hidden><summary>Compare two estimates</summary>
         <select id="sampleFirst" aria-label="First estimate"></select>
         <select id="sampleSecond" aria-label="Second estimate"></select>
+        <button id="sampleSwap" type="button">Swap estimates</button>
         <label>Requests <input type="number" id="sampleCount" min="1" max="1000000" value="10"></label>
         <p id="sampleDifference" role="status"></p>
       </details>
@@ -1548,7 +1609,8 @@
   </section>
   <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading" hidden>Updates</h3>
-    <h3 class="installed-build">Installed version <strong id="desktop-version"></strong></h3>
+    <h3 class="installed-build">Running version <strong id="desktop-version"></strong></h3>
+    <div id="installLocations" role="status"></div>
     <ul id="installedHighlights" aria-label="Release highlights" data-version="0.2.54" hidden>
       <li>Chat tabs keep important titles and review indicators visible.</li>
       <li>Git review shows ready and deferred files with remaining space.</li>
@@ -1568,10 +1630,11 @@
 </dialog>
 <dialog id="queueLineDialog" aria-labelledby="queueLineHeading">
   <h2 id="queueLineHeading">Attach lines to follow-up</h2>
+  <p id="queueLineTarget"></p>
   <p id="queueLinePath"></p>
   <form id="queueLineFind" class="tools" role="search">
     <input id="queueLineQuery" type="search" aria-label="Find text in source" placeholder="Find text in source" maxlength="256">
-    <button>Find next</button><span id="queueLineMatch" role="status"></span>
+    <button type="button" id="queueFindPrevious" title="Find previous (Shift+Enter)">Find previous</button><button>Find next</button><span id="queueLineMatch" role="status"></span>
   </form>
   <div class="queue-line-reader">
     <pre id="queueLineNumbers" aria-hidden="true"></pre>
@@ -1594,7 +1657,7 @@
     <button id="queuePreviewSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
   </div>
   <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Queued attachment content">
-    <pre id="queuePreviewText"></pre><article id="queuePreviewMarkdown" class="reply-markdown" hidden></article>
+    <pre id="queuePreviewNumbers" aria-hidden="true" hidden></pre><pre id="queuePreviewText"></pre><article id="queuePreviewMarkdown" class="reply-markdown" hidden></article>
     <img id="queuePreviewImage" alt="" hidden>
   </div>
   <form method="dialog"><button>Close</button></form>

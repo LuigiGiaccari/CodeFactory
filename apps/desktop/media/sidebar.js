@@ -158,13 +158,31 @@
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
   const documentDisplay = by("sideDocumentDisplay");
-  const fileDocument = createDocumentPreview(documentDisplay,by("sideDocumentSource"),source => {
-    if (shownLocation) {
-      shownLocation.sourceMode = source;
-      fileTabs.savePosition();
+  const fileDocument = createDocumentPreview(documentDisplay,by("sideDocumentSource"),(source,span)=>{
+    if (!shownLocation) return;
+    shownLocation.sourceMode=source;
+    if (source && previewLines) {
+      if (span?.select || !highlighted && span?.start) {
+        highlightLines(span.start,span.end);
+      } else if (highlighted) {
+        filePreview.focus({preventScroll:true});
+        scrollToSourceLine(previewLines.offsets.findLastIndex(offset=>offset<=filePreview.selectionStart));
+        updateSelection();
+      }
     }
+    fileTabs.savePosition();
+  },{
+    retry:()=>preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel}),
+    open:path=>preview(path,{focus:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel}),
+    quote:(start,end)=>{
+      if (highlightLines(start,end)) return attachHighlight(false);
+    },
+    searchSource:()=>textSearch.searchCurrent()
   });
   const linkedDocument = createDocumentPreview(by("linkedFileDisplay"),by("linkedFileSource"));
+  by("sideSearchCurrentFile").addEventListener("click",event=>{
+    if (fileDocument.find()) event.stopImmediatePropagation();
+  },true);
   const backToChat = by("backToChat");
   const focusFile = by("focusFile");
   let focusOrigin;
@@ -999,10 +1017,46 @@
     const current=sessionItems.find(session=>session.sessionId===activeId);
     if (!current) return;
     detail.pinned=!!current.pinned;
+    const entry=actionsButton(current).lastElementChild.chatAction;
+    detail.shareChat=()=>conversationMenu.showShare(entry);
+    detail.chatLink=()=>conversationMenu.organize(entry,{action:"copyLink"});
+    const result=hierarchy.status(activeId);
+    if (result && (!result.status || result.status==="Open") && ["complete","cancelled","failed"].includes(result.outcome)) {
+      detail.reviewed=!!result.reviewed;
+      detail.reviewCurrent=async ()=>{
+        try {await hierarchy.setReviewed({...entry.target,updatedAt:result.updatedAt},current.title,!result.reviewed);}
+        catch(error) {entry.status.textContent=errorText(error);}
+      };
+    }
     detail.toggle=()=>actionsButton(current).querySelector(".side-quick-pin").click();
   });
   document.addEventListener("palette-library",({detail})=>{
     showProjects();
+    if (detail==="searchArchive") {
+      openFilter();
+      chatScope.value="archived";
+      chatMatch.value="all";
+      thisChat.checked=false;
+      restoreFlags();
+      filter.oninput();
+      filter.select();
+      return;
+    }
+    if (detail==="recentChats" || detail==="unreadChats") {
+      if (!search.hidden) closeFilter();
+      hierarchy.showAll();
+      if (detail==="unreadChats") {
+        by("sideUnreadFilter").click();
+        by("sideUnreadFilter").focus();
+      } else {
+        by("sideLibrary").open=true;
+        const recent=by("sideRecents");
+        recent.open=true;
+        recent.querySelector("summary").focus();
+        recent.scrollIntoView({block:"start"});
+      }
+      return;
+    }
     if (detail==="pinned") {
       const section=by("sidePins");
       section.open=true;
@@ -1028,6 +1082,7 @@
     nameInput.value = title || "";
     by("sideNameError").textContent = "";
     by("sideNameSave").disabled = !nameInput.value.trim();
+    checkRenameTitle();
     renameDialog.showModal();
     nameInput.focus();
     nameInput.select();
@@ -1040,7 +1095,22 @@
     // The native close event arrives later, after another menu can already have focus.
     (restore?.() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
   }
-  nameInput.oninput = () => { by("showExistingSection").hidden=true;by("sideNameError").textContent="";by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
+  function checkRenameTitle() {
+    const warning=by("sideNameClash");
+    warning.hidden=true;
+    if (!renaming?.target?.sessionId || renaming.newSection || !nameInput.value.trim()) return;
+    const value=nameInput.value.trim(), used=new Set(hierarchy.peerTitles(renaming.target).map(text=>text?.trim().toLowerCase()));
+    if (!used.has(value.toLowerCase())) return;
+    let n=2;
+    const suffix=()=>" ("+n+")";
+    const next=()=>value.slice(0,nameInput.maxLength>0 ? nameInput.maxLength-suffix().length : value.length)+suffix();
+    while (used.has(next().toLowerCase())) n++;
+    const suggest=by("sideNameSuffix");
+    suggest.textContent="Use "+next();
+    suggest.onclick=()=>{nameInput.value=next();nameInput.oninput();nameInput.focus();};
+    warning.hidden=false;
+  }
+  nameInput.oninput = () => { checkRenameTitle();by("showExistingSection").hidden=true;by("sideNameError").textContent="";by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
   by("sideNameForm").onsubmit = async event => {
     event.preventDefault();
     const request = renaming;
@@ -1131,11 +1201,14 @@
     const total=matchCount(hits);
     const current=index<0 ? 0 : matchCount(hits.slice(0,index))+readingSearch.occurrence+1;
     const more=readingSearch.projectId ? projectPane.continuation : searchResult?.continuation;
+    const inputRows=readingSearch.projectId && projectPane.orderedRecords();
+    const rowIndex=inputRows ? inputRows.findIndex(({hit,occurrence})=>hit===hits[index] && occurrence===readingSearch.occurrence) : -1;
     const pending=readingSearch.projectId ? projectPane.pending : pendingSearch;
     by("backToChatSearch").textContent=readingSearch.projectId ? "Focus results" : "Back to search";
     by("chatSearchPosition").textContent=!current ? "Search: "+readingSearch.query :
       (titles ? "Result " : readingSearch.projectId && messages.length===total ? "Message " : "Match ")+current+" of "+total+(more ? " loaded" : "")+
       (readingSearch.projectId && !titles && messages.length!==total ? " · Message "+(index+1)+" of "+messages.length : "");
+    if (rowIndex>=0) by("chatSearchPosition").textContent="ID "+inputRows[rowIndex].key+" · "+(rowIndex+1)+" of "+inputRows.length;
     const chat=messages.filter(item=>searchGroupKey(item.group)===readingSearch.group);
     const position=messagePosition(chat), item=chat[position]?.hit;
     const local=item && matchCount(chat.slice(0,position).map(entry=>entry.hit))+readingSearch.occurrence+1;
@@ -1169,6 +1242,13 @@
     by("previousChatHit").disabled=lock ? !local || local<=1 : current<=1;
     by("nextChatHit").disabled=lock ? !local || local===count && (current!==total || !more || pending) :
       !current || (current===total && (!more || pending));
+    if (rowIndex>=0) {
+      for (const [key,step] of [["nextChatHit",1],["previousChatHit",-1]]) {
+        const row=inputRows[rowIndex+step];
+        by(key).disabled=!row;
+        by(key).title=(step===1 ? "Next" : "Previous")+" requested ID"+(row ? " · "+row.key : "");
+      }
+    }
   }
   function returnToSearch() {
     if (readingSearch?.projectId) {
@@ -1197,6 +1277,20 @@
     let messages=searchMessages();
     const index=messagePosition(messages);
     if (index<0 || (reading.projectId ? projectPane.pending : pendingSearch)) return;
+    const inputRows=reading.projectId && projectPane.orderedRecords();
+    if (inputRows) {
+      const i=inputRows.findIndex(({hit,occurrence})=>hit===messages[index].hit && occurrence===reading.occurrence);
+      const next=inputRows[i+step];
+      if (!next || i<0) return;
+      if (next.hit!==messages[index].hit) projectPane.openHit(next.hit,next.occurrence);
+      else {
+        reading.occurrence=next.occurrence;
+        updateSidebarMatch();
+        showSearchOccurrence(next.occurrence);
+        updateSearchNavigation();
+      }
+      return;
+    }
     const next=reading.occurrence+step;
     if (next>=0 && next<(messages[index].hit.snippet.occurrences || 1)) {
       reading.occurrence=next;
@@ -1560,8 +1654,9 @@
     let required=[], anchor, listed;
     const nextWord=by("archiveNextWord"), splitTerms=by("archiveSplitTerms");
     const previousWord=by("archivePreviousWord"), either=by("archiveEither"), copyMatch=by("archiveCopyMatch");
-    let alternatives="";
-    either.hidden=previousWord.hidden=nextWord.hidden=copyMatch.hidden=splitTerms.hidden=true;
+    const phraseSwitch=by("archivePhrase");
+    let alternatives="",exactPhrase="";
+    phraseSwitch.hidden=either.hidden=previousWord.hidden=nextWord.hidden=copyMatch.hidden=splitTerms.hidden=true;
     const speaker=entry=>entry.role==="user" ? "You" : "CodeFactory";
     const turnLabel=entry=>entry.turn ? "Turn "+entry.turn : "Message "+(entry.index+1);
     list.onchange=()=>{
@@ -1679,8 +1774,10 @@
       copyMatch.onclick=null;
       if (entry) {
         const label="Copy matching "+(entry.role==="user" ? "prompt" : "reply");
-        const preview=entry.text.trim().replace(/\s+/g," ").slice(0,66);
-        copyMatch.textContent=label+" · "+preview+(preview.length<entry.text.trim().length ? "…" : "");
+        const active=Array.from(entry.text.matchAll(pattern))[match.preferred ?? occurrence];
+        const from=Math.max(0,(active?.index ?? 0)-12), end=Math.min(entry.text.length,from+Math.max(34,12+(active?.[0]?.length ?? 0)));
+        const preview=(from ? "…" : "")+entry.text.slice(from,end).replace(/\s+/g," ").trim()+(end<entry.text.length ? "…" : "");
+        copyMatch.textContent=label+" in full · "+preview;
         copyMatch.title=copyMatch.textContent;
         copyMatch.onclick=async()=>{
           if (busy) return;
@@ -1761,13 +1858,15 @@
       const parts=whole.checked && (words.checked ? conversationSearchTerms(term) : [term]).map(word=>searchPattern(word,loose));
       const phrase=required.length>1 && !term.includes('"') && searchPattern(term,{...loose,wholeWord:whole.checked});
       const alternative=!words.checked && /\s/.test(term) ? term.split(/\s+/).map(word=>searchPattern(word,{...loose,wholeWord:whole.checked})) : [];
-      let before, partialCount=0, otherRole=0, together=0, combined=0, exchange;
+      let before, phraseCount=0, wordCount=0, partialCount=0, otherRole=0, together=0, combined=0, exchange;
       const inTurn=who.value==="turn";
       const across=required.length ? required : [pattern], locations=new Map();
       const labels=conversationSearchTerms(term);
       function finishTurn() {
         if (exchange?.found.size!==across.length) return;
-        const {found,strong,...hit}=exchange;
+        const {found,strong,phrases,...hit}=exchange;
+        phraseCount+=phrases || 0;
+        wordCount+=hit.termCount;
         if (hit.fragments.length>1) hit.excerpt=hit.fragments.map(fragment=>speaker(fragment)+" · "+fragment.text).join(" / ");
         hits.push(hit);
       }
@@ -1787,8 +1886,10 @@
               }
               const first=entry.text.search(pattern);
               if (first>=0) {
+                let foundHere=0;
                 across.forEach((term,i)=>{
                   if (entry.text.search(term)<0) return;
+                  foundHere++;
                   exchange.found.add(i);
                   if (!locations.has(i)) {
                     const at=entry.text.search(term);
@@ -1807,12 +1908,14 @@
                 const fragment={index:entry.index,role:entry.role,text,preferred,count:offsets.length};
                 if (!exchange.fragments.some(part=>part.role===entry.role)) exchange.fragments.unshift(fragment);
                 exchange.termCount+=offsets.length;
-                if (!exchange.strong || start>=0) {
+                if (phrase) exchange.phrases=(exchange.phrases || 0)+Array.from(entry.text.matchAll(phrase)).length;
+                const strength=start>=0 ? across.length+1 : foundHere;
+                if ((exchange.strong || 0)<=strength) {
                   exchange.index=entry.index;
                   exchange.preferred=preferred;
                   exchange.role=entry.role;
                   exchange.excerpt=text;
-                  exchange.strong=start>=0;
+                  exchange.strong=strength;
                 }
               }
               continue;
@@ -1829,6 +1932,8 @@
             if (occurrences) {
               const start=Math.max(0,entry.text.search(pattern)-24);
               const termCount=required.length ? [...entry.text.matchAll(pattern)].length : occurrences;
+              if (phrase) phraseCount+=Array.from(entry.text.matchAll(phrase)).length;
+              wordCount+=termCount;
               hits.push({index:entry.index,role:entry.role,turn:entry.turn,before,snippet:{occurrences},termCount,
                 excerpt:(start ? "…" : "")+entry.text.slice(start,start+90)});
             }
@@ -1887,6 +1992,12 @@
         }
         partial.hidden=!!hits.length || !partialCount || input.hidden;
         partial.textContent="Include partial matches ("+partialCount+" message"+(partialCount===1 ? "" : "s")+")";
+        phraseSwitch.hidden=!exactPhrase && !(phraseCount && phraseCount<wordCount);
+        phraseSwitch.textContent=exactPhrase ? "Back to all words" : "Exact phrase · "+phraseCount;
+        phraseSwitch.onclick=()=>{
+          exactPhrase=exactPhrase ? "" : term;
+          input.oninput();
+        };
         matches=hits.reverse();
         if (matches.length) {
           const preserved=matches.findIndex(match=>match.index===anchor.message);
@@ -1913,7 +2024,7 @@
       summarizeOptions();
       if (matches[index]) anchor={message:matches[index].index,occurrence};
       wrap.textContent="";
-      either.hidden=copyMatch.hidden=previousWord.hidden=nextWord.hidden=splitTerms.hidden=recovery.hidden=partial.hidden=true;
+      phraseSwitch.hidden=either.hidden=copyMatch.hidden=previousWord.hidden=nextWord.hidden=splitTerms.hidden=recovery.hidden=partial.hidden=true;
       clear.hidden=!input.value || input.hidden;
       by("archiveFragments").hidden=true;
       const ticket=++generation;
@@ -1929,9 +2040,10 @@
       status.textContent="";
       const term=input.value.trim();
       if (term!==alternatives) alternatives="";
+      if (exactPhrase!==term || !(words.checked || who.value==="turn")) exactPhrase="";
       if (!term) return loading(false);
       const flags={wholeWord:whole.checked,matchCase:globalFlags.matchCase,allWords:true};
-      const split=(words.checked || who.value==="turn") && /[\s"]/.test(term);
+      const split=!exactPhrase && (words.checked || who.value==="turn") && /[\s"]/.test(term);
       required=split ? conversationSearchTerms(term).map(word=>searchPattern(word,flags)) : [];
       pattern=searchPattern(term,flags,split);
       const choices=term.split(/\s+or\s+/i);
@@ -1987,7 +2099,7 @@
       occurrence=saved.occurrence;
       saved=undefined;
       alternatives="";
-      either.hidden=splitTerms.hidden=recovery.hidden=active.hidden=summary.hidden=remove.hidden=toggle.hidden=true;
+      phraseSwitch.hidden=either.hidden=splitTerms.hidden=recovery.hidden=active.hidden=summary.hidden=remove.hidden=toggle.hidden=true;
       pattern=globalPattern;
       matches=ordered();
       wrap.textContent="";
@@ -2843,7 +2955,7 @@
   });
   function renderSavedSessions(list,pinnedList,prefixes) {
     const existing = new Map(), recent = [], pinned = [];
-    const captions=sidebarCaptions(sessionItems.map(session=>session.title || "Untitled conversation"));
+    const captions=sidebarCaptions(sessionItems.map(session=>session.title || "Untitled conversation"),true);
     for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
       const id = item.firstElementChild.dataset.sessionId;
       if (id) existing.set(id,item);
@@ -3500,6 +3612,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
+      else if (documentDisplay.contains(e.target) || by("sideDocumentSource").contains(e.target)) return;
       else if (readerChanges.contains(e.target) || readerHunk.contains(e.target) || by("sideFilesRefresh").contains(e.target) ||
           by("sideMovedSelection").contains(e.target) || e.target===by("sideActiveFile")) return;
       else if (e.target===by("sideConsolidate") || e.target===by("sideViewSelection") || e.target===by("sideKeepReading") || by("sideCsvTools").contains(e.target) || by("sideCsvTable").contains(e.target)) return;
@@ -3784,7 +3897,7 @@
     by("sideTurnStatus").replaceChildren(message+" ",find);
   }
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
-  let syncCsv, rememberTable, csvBatch;
+  let syncCsv, rememberTable, csvBatch, snapshotRecords, restoreRecords;
   const csvViews=new Map();
   function setupTable(path,paged) {
     const tools=by("sideCsvTools"),toggle=by("sideTableToggle"), pane=by("sideCsvTable");
@@ -3795,6 +3908,9 @@
     const include=by("sideCsvInclude"), attach=include.querySelector(":scope > button");
     const spaces=by("sideCsvSpaces"), shared=by("sideCsvSharedHeader");
     const filter=by("sideCsvMissing"), outside=by("sideCsvHidden");
+    const reason=by("sideCsvReason"), interval=by("sideCsvInterval");
+    reason.parentElement.hidden=interval.hidden=true;
+    snapshotRecords=restoreRecords=undefined;
     filter.parentElement.hidden=true;
     outside.textContent="";
     const restoreRows=by("sideCsvRestore"), enlarge=by("sideCsvEnlarge");
@@ -3839,7 +3955,69 @@
     const parses=new Map();
     const activeRows=()=>picked.size ? [...picked] : anchor===undefined || rangeEnd===undefined ? [] :
       Array.from({length:Math.abs(rangeEnd-anchor)+1},(_,i)=>Math.min(anchor,rangeEnd)+i);
-    const matches=i=>!filter.value || !rows[i].cells[Number(filter.value)-1].trim();
+    const missingKind=(row,col)=>{
+      const value=row.cells[col];
+      if (value===undefined) return "Absent column";
+      if (value==="") return "Empty";
+      return value.trim() ? "" : "Whitespace";
+    };
+    const matches=i=>{
+      if (!filter.value) return true;
+      const kind=missingKind(rows[i],Number(filter.value)-1);
+      return !!kind && (!reason.value || kind===reason.value);
+    };
+    function updateReasons(saved) {
+      reason.replaceChildren(new Option("All missing",""));
+      reason.parentElement.hidden=!filter.value || pane.hidden;
+      if (!filter.value) return;
+      const counts=new Map();
+      for (let i=firstRecord();i<rows.length;i++) {
+        const name=missingKind(rows[i],Number(filter.value)-1);
+        if (name) counts.set(name,(counts.get(name)||0)+1);
+      }
+      for (const [name,n] of counts) reason.add(new Option(name+" · "+n,name));
+      if (counts.has(saved)) reason.value=saved;
+    }
+    const headingsForTable=()=>{
+      const labels=csvHeadings(rows[0].cells,header.checked);
+      const width=rows.reduce((n,r)=>Math.max(n,r.cells.length),0);
+      while (labels.length<width) labels.push("Extra "+(labels.length+1));
+      return labels;
+    };
+    const filterKey=()=>filter.value && filter.selectedOptions[0]?.dataset.heading;
+    snapshotRecords=()=>{
+      if (!rows || pane.hidden || !picked.size) return;
+      return {checked:shared.checked, expanded:include.open,
+        spans:[...picked].map(i=>{
+          const {start,end,fields}=rows[i];
+          return {start,end,text:filePreview.value.slice(fields[0].first,fields.at(-1).last)};
+        })};
+    };
+    restoreRecords=saved=>{
+      if (!saved || pane.hidden || !rows) return;
+      const chosen=[];
+      const byLine=new Map(rows.map((r,i)=>[r.start,i]));
+      const skipped=[];
+      for (const {start,end,text} of saved.spans) {
+        const i=byLine.get(start),r=rows[i];
+        if (i>=firstRecord() && r.end===end && text===filePreview.value.slice(r.fields[0].first,r.fields.at(-1).last)) chosen.push(i);
+        else skipped.push(start);
+      }
+      if (skipped.length) {
+        clearHighlight();
+        issue.append("Check changed records before adding · lines "+skipped.join(", "));
+      }
+      restore(chosen,saved.checked,saved.expanded);
+    };
+    function restore(records,checked,expanded) {
+      picked.clear();
+      anchor=rangeEnd=undefined;
+      if (!records.length) {clearHighlight();return;}
+      shared.checked=checked;
+      for (const i of records) picked.add(i);
+      selectSavedRow();
+      include.open=expanded;
+    }
     const filteredPage=i=>Math.floor(rows.slice(firstRecord(),i).filter((_,at)=>matches(firstRecord()+at)).length/limit);
     const limit=250;
     let page=state.page||0;
@@ -3849,11 +4027,12 @@
     rememberTable=()=>{
       csvViews.delete(key);
       csvViews.set(key,{header:header.checked,spaces:spaces.checked,decided,pin:pin.checked,delimiter:delimiter.value,skipBlank,chosen,
-        open:!pane.hidden,page,top:pane.scrollTop,left:pane.scrollLeft});
+        filter:filterKey(),reason:reason.value,open:!pane.hidden,page,top:pane.scrollTop,left:pane.scrollLeft});
       if (csvViews.size>48) csvViews.delete(csvViews.keys().next().value);
     };
     const firstRecord=()=>header.checked?1:0;
     function select(index,extend,toggle=false) {
+      interval.hidden=true;
       if (!toggle && !extend) firstPicked=false;
       fieldName="";
       restoreRows.hidden=true;
@@ -3870,7 +4049,18 @@
       selection=undefined;
       if (!extend || anchor===undefined) anchor=index;
       rangeEnd=index;
-      const start=rows[Math.min(index,anchor)].start,end=rows[Math.max(index,anchor)].end;
+      let start=rows[Math.min(index,anchor)].start,end=rows[Math.max(index,anchor)].end;
+      if (extend && filter.value) {
+        for (let i=Math.min(index,anchor);i<=Math.max(index,anchor);i++) if (matches(i)) picked.add(i);
+        if (picked.size<Math.abs(index-anchor)+1) {
+          const from=start,to=end;
+          interval.hidden=false;
+          interval.textContent="Include all source lines "+from+"–"+to;
+          interval.onclick=()=>{interval.hidden=true;picked.clear();pickedAt=undefined;selection=undefined;highlightLines(from,to);};
+          start=rows[index].start;
+          end=rows[index].end;
+        } else picked.clear();
+      }
       moving=index;
       if (!links[index]) {
         page=filteredPage(index);
@@ -3880,6 +4070,22 @@
       highlightLines(start,end);
       moving=undefined;
       links[index]?.focus({preventScroll:true});
+    }
+    function markPickedLines() {
+      if (!lineNumbers.children.length && picked.size && previewLines && filePreview.wrap==="off") {
+        const marks=Array.from({length:previewLines.lineCount},(_,i)=>{
+          const line=document.createElement("span");
+          line.textContent=String(i+1);
+          return line;
+        });
+        lineNumbers.replaceChildren(...marks);
+        lineNumbers.scrollTop=filePreview.scrollTop;
+      }
+      for (const el of lineNumbers.querySelectorAll("[data-picked]")) delete el.dataset.picked;
+      for (const i of picked) for (let j=rows[i].start;j<=rows[i].end;j++) {
+        const mark=lineNumbers.children[j-1];
+        if (mark) mark.dataset.picked=i===rangeEnd?"current":"other";
+      }
     }
     function drawCell(node,value,field,from,to) {
       node.replaceChildren();
@@ -3907,7 +4113,7 @@
       by("sideCsvNext").disabled=last===total;
       const addRow=(labels,index)=>{
         const tr=table.insertRow();
-        for (const value of ["Lines",...labels]) {
+        for (const value of ["Lines",...Array.from({length:headings.length},(_,i)=>labels[i])]) {
           const td=document.createElement(index===undefined?"th":"td");
           if (index!==undefined && !tr.cells.length) {
             const {start,end}=rows[index];
@@ -3918,27 +4124,33 @@
               if (e.ctrlKey && e.code==="Space") {e.preventDefault();select(index,false,true);return;}
               if (!e.shiftKey || !["ArrowUp","ArrowDown"].includes(e.key)) return;
               e.preventDefault();
-              const next=index+(e.key==="ArrowUp"?-1:1);
+              const delta=e.key==="ArrowUp"?-1:1;
+              let next=index+delta;
+              while (next>=firstRecord() && next<rows.length && !matches(next)) next+=delta;
               if (next>=firstRecord() && next<rows.length) select(next,true);
             };
             links[index]=action;
             td.append(action);
           } else if (index!==undefined) {
             const col=tr.cells.length-1, field=rows[index].fields[col];
+            if (value===undefined) {
+              td.textContent="Absent";
+              td.dataset.irregular="";
+              td.title="No source field in this record";
+              tr.append(td);
+              continue;
+            }
+            if (col>=rows[0].cells.length) {td.dataset.irregular="";td.title="Extra field";}
             const action=button("",()=>{
-              if (picked.size>1) {
-                const prior=[...picked],wasOpen=include.open,hadHeader=shared.checked;
+              const prior=activeRows();
+              if (prior.length>1) {
+                const wasOpen=include.open,hadHeader=shared.checked;
                 restoreRows.hidden=false;
                 restoreRows.textContent="Restore "+prior.length+" records";
                 restoreRows.onclick=()=>{
                   const valid=prior.filter(i=>i>=firstRecord() && rows[i]);
                   if (!valid.length) return;
-                  picked.clear();
-                  valid.slice(0,-1).forEach(i=>picked.add(i));
-                  shared.checked=hadHeader;
-                  anchor=undefined;
-                  select(valid.at(-1),false,true);
-                  include.open=wasOpen;
+                  restore(valid,hadHeader,wasOpen);
                 };
               }
               picked.clear();
@@ -3965,7 +4177,7 @@
           tr.append(td);
         }
       };
-      const headings=csvHeadings(rows[0].cells,header.checked);
+      const headings=headingsForTable();
       addRow(headings);
       for (const i of indexes.slice(first,last)) addRow(rows[i].cells,i);
       pane.replaceChildren(table);
@@ -3997,7 +4209,21 @@
       selection=start+":"+end+":"+by("attachment").childElementCount;
       if (pickedAt!==start+":"+end) picked.clear();
       const hiddenCount=filter.value ? activeRows().filter(i=>!matches(i)).length : 0;
-      outside.textContent=hiddenCount ? hiddenCount+" selected outside filter" : "";
+      outside.replaceChildren();
+      if (hiddenCount) {
+        const prior=activeRows(),hidden=prior.filter(i=>!matches(i)), visible=prior.filter(matches);
+        const hadHeader=shared.checked, wasOpen=include.open;
+        const details=document.createElement("details"),summary=document.createElement("summary");
+        summary.textContent=hiddenCount+" selected outside filter";
+        details.append(summary,"Hidden lines "+hidden.map(i=>rows[i].start).join(", ")+" ",button("Keep visible only",()=>{
+          restore(visible,hadHeader,wasOpen);
+          restoreRows.textContent="Undo · restore "+prior.length+" records";
+          restoreRows.hidden=false;
+          restoreRows.onclick=()=>{restoreRows.hidden=true;restore(prior,hadHeader,wasOpen);};
+        }));
+        outside.append(details);
+      }
+      markPickedLines();
       links.forEach((action,i)=>{
         const tr=action.closest("tr"), row=rows[i];
         const active=picked.size ? picked.has(i) : first>=0 && i>=first && i<=last;
@@ -4110,6 +4336,8 @@
       pages.hidden=expand.hidden=include.hidden=true;
       spaces.parentElement.hidden=header.parentElement.hidden=pin.parentElement.hidden=status.hidden=!open;
       filter.parentElement.hidden=!open;
+      reason.parentElement.hidden=!open || !filter.value;
+      if (!open) interval.hidden=true;
       outside.hidden=!open;
       if (!open) restoreRows.hidden=true;
       if (open) render();
@@ -4135,7 +4363,7 @@
         }
         if (!skipBlank && uneven && csvRecords(filePreview.value,()=>{},separator,true))
           issue.append(button("Skip blank rows",()=>{skipBlank=true;parse(true);}));
-      },separator,skipBlank,true);
+      },separator,skipBlank,true,true);
       if (rows && !decided && header.checked && csvLikelyData(rows))
         issue.append("First row looks like data. ",button("Treat first row as data",()=>{header.checked=false;header.onchange();}));
       if (skipBlank) issue.append(button("Show blank rows",()=>{skipBlank=false;parse(open);}));
@@ -4149,11 +4377,24 @@
         }));
       }
       toggle.hidden=!rows;
+      const priorFilter=filterKey(),priorReason=reason.value;
       filter.replaceChildren(new Option("All records",""));
-      if (rows) csvHeadings(rows[0].cells,header.checked).forEach((name,col)=>{
-        const count=rows.filter((row,index)=>index>=firstRecord() && !row.cells[col].trim()).length;
-        if (count) filter.add(new Option(name+" · "+count,String(col+1)));
+      if (rows) headingsForTable().forEach((name,col)=>{
+        const count=rows.filter((row,index)=>index>=firstRecord() && missingKind(row,col)).length;
+        if (count) {
+          const option=new Option(name+" · "+count,String(col+1));
+          option.dataset.heading=name;
+          filter.add(option);
+        }
       });
+      const heading=initialParse?state.filter:priorFilter;
+      if (heading) {
+        const match=[...filter.options].find(o=>o.dataset.heading===heading);
+        if (match) filter.value=match.value;
+        else issue.append(" Missing-value filter cleared · "+heading+" is absent or complete.");
+      }
+      updateReasons(initialParse?state.reason:priorReason);
+      initialParse=false;
       show(!!rows && open);
     }
     header.onchange=()=>{
@@ -4185,7 +4426,8 @@
     spaces.onchange=()=>show(true);
     pin.onchange=()=>pane.toggleAttribute("data-pin",pin.checked);
     toggle.onclick=()=>show(pane.hidden);
-    filter.onchange=()=>changePage(-page);
+    filter.onchange=()=>{interval.hidden=true;updateReasons();changePage(-page);};
+    reason.onchange=()=>{interval.hidden=true;changePage(-page);};
     delimiter.onchange=()=>{
       if (rows) parses.set(currentDelimiter,{records:activeRows(),firstPicked,header:header.checked,shared:shared.checked,open:include.open});
       page=0;
@@ -4208,6 +4450,7 @@
       const unavailable=previous.records.length-restored.length;
       if (unavailable) issue.append(" "+unavailable+" records no longer available.");
     };
+    let initialParse=true;
     parse(state.open);
     if (state.open) requestAnimationFrame(()=>{
       if (!pane.hidden && path===selectedFile && rows) pane.scrollTo(state.left||0,state.top||0);
@@ -4531,6 +4774,64 @@
     const first = filePage.endLine+1, prior = pagePositions.get(first);
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
+  // Keep the most recent missing reader in memory only. Reattach a pin
+  // only after explicit confirmation and a second read of the chosen file.
+  let missingReader;
+  function locateReader(status,entry,request) {
+    const {path,repository,repositoryLabel}=entry.location;
+    const valid=()=>request===previewRequest && entry===missingReader && entry.workspace===workspaceKey;
+    const peek=ref=>api.files({action:"peek",path:ref,workspaceKey,...searchScope(repository||"")});
+    const same=file=>!file.truncated && typeof file.text==="string" && file.text.replace(/\r\n?/g,"\n")===entry.value;
+    const candidates=document.createElement("span");
+    const locate=button("Locate file",async()=>{
+      candidates.textContent=" Checking project files…";
+      try {
+        const name=path.split("/").at(-1);
+        const query=name.replace(/\.[^.]+$/,"").slice(0,8)||name;
+        const result=await api.files({action:"find",query,workspaceKey,...searchScope(repository||"")});
+        if (!valid()) return;
+        const files=(result.files || result.paths.map(path=>({path})))
+          .filter(f=>f.path!==path && (!f.repository || f.repository===repository)).slice(0,12);
+        const choices=await Promise.all(files.map(async candidate=>{
+          try {
+            const file=await peek(candidate.path);
+            return {path:candidate.path,exact:same(file),revision:file.revision};
+          } catch {return undefined;}
+        }));
+        if (!valid()) return;
+        candidates.replaceChildren();
+        for (const file of choices.filter(Boolean).sort((a,b)=>Number(b.exact)-Number(a.exact))) {
+          const choice=button(file.path+(file.exact?" · Exact text match":" · Text differs"),()=>{
+            const confirm=button("Confirm reconnect",async()=>{
+              if (!valid()) return;
+              try {
+                const current=await peek(file.path);
+                if (!valid()) return;
+                if (current.revision!==file.revision || file.exact && !same(current)) {
+                  candidates.textContent=" The file changed. Locate it again.";
+                  return;
+                }
+                if (fileTabs.pinned(file.path,repository)) {
+                  candidates.textContent=" That file is already pinned.";
+                  return;
+                }
+                const change={from:path,to:file.path,repository};
+                fileTabs.relocate(change);
+                fileHistory.relocate(change);
+                entry.location.path=file.path;
+                await preview(file.path,{refresh:true,fromTab:true,repository,repositoryLabel});
+              } catch (error) {if (valid()) candidates.textContent=errorText(error);}
+            });
+            candidates.replaceChildren(" Reconnect "+path+" to "+file.path+"? ",confirm);
+            confirm.focus();
+          });
+          candidates.append(" ",choice);
+        }
+        if (!candidates.childElementCount) candidates.textContent=" No similar filenames found in this project.";
+      } catch (error) {if (valid()) candidates.textContent=errorText(error);}
+    });
+    status.append(" ",locate,candidates);
+  }
   async function preview(path, {diff, line, column, endLine, endColumn, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
     fromChatLink=false,fromHistory=false,diffSource,comparisonSource,savedText,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
@@ -4543,6 +4844,8 @@
     if (repository && !previewRoots.has(repository)) return;
     if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
     rememberFileLocation();
+    const missing=missingReader?.workspace===workspaceKey && missingReader.location.path===path &&
+      (missingReader.location.repository||"")===repository ? missingReader : undefined;
     const previous = shownLocation;
     fileDocument.set();
     // A tab or recent file starts a new visit. Its selections and page positions
@@ -4580,7 +4883,11 @@
     const moved=by("sideMovedSelection");
     moved.hidden=true;
     moved.replaceChildren();
+    const priorRecords=refresh?snapshotRecords?.():undefined;
     const selectionClearedBeforeRefresh=selectionCleared;
+    const pending=missing || (refresh && previous?.path===path && previousLines &&
+      (previous.repository||"")===repository && {workspace:workspaceKey,location:{...previous},
+        value:filePreview.value,lines:previousLines,selected:highlighted && !selectionCleared && previous.end>previous.start});
     const before=refresh && previousLines && highlighted && previous?.end>previous.start &&
       previous.path===path && (previous.repository||"")===repository ? filePreview.value : "";
     if (selectedFile!==path || selectedRepository!==repository) {
@@ -4622,6 +4929,7 @@
       const result = await api.files({action:"preview",path,workspaceKey,atLine,page,
         ...((repository || qualifyRepository) && {repository,qualifyRepository,sessionId:fileSessionId})});
       if (request !== previewRequest) return;
+      if (missing) missingReader=undefined;
       if (refresh && result.revision !== previous?.revision) pagePositions = new Map();
       closeTurnReview();
       selectedFile = path;
@@ -4637,8 +4945,10 @@
       by("sideSearchCurrentFile").hidden = imageOnly;
       function recordVisit() {
         shownLocation = saved || ((refresh || paging) && previous) || {path};
-        if (paging || pageMoved || shownLocation.revision !== result.revision)
+        if (paging || pageMoved || shownLocation.revision !== result.revision) {
           shownLocation.documentTop = shownLocation.documentLeft = 0;
+          delete shownLocation.reading;
+        }
         Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
           revision:result.revision,status:status.textContent,changed:changedFiles.active(),image:imageOnly});
         rememberFileLocation();
@@ -4648,8 +4958,8 @@
       if (imageOnly) {
         setPreviewText("");
         lineNumbers.textContent = status.textContent = "";
-        fileDocument.set(result,path);
         recordVisit();
+        fileDocument.set(result,path,false,shownLocation);
         if (focus && !fileReader.hidden) documentDisplay.focus({preventScroll:true});
         return;
       }
@@ -4759,6 +5069,19 @@
           filePreview.scrollLeft = position.left;
         }
       }
+      let verifyReturned;
+      if (missing && previewLines && missing.selected) {
+        const {start,end}=missing.location, original=missing.value.slice(start,end);
+        if (original && filePreview.value.slice(start,end)===original) {
+          saved={...missing.location,revision:result.revision,status:"Selected text verified and restored."};
+        } else {
+          saved=undefined;
+          const first=missing.lines.offsets.findLastIndex(offset=>offset<=start);
+          const last=missing.lines.offsets.findLastIndex(offset=>offset<end);
+          verifyReturned=()=>recoverSelection(missing.value.split("\n").slice(first,last+1),
+            first+missing.lines.first,last+missing.lines.first,{text:original,offset:start-missing.lines.offsets[first]});
+        }
+      }
       if (refresh && previous && result.revision===previous.revision && !pageMoved && !selectionClearedBeforeRefresh)
         saved=previous;
       if (saved) {
@@ -4819,6 +5142,8 @@
       }
       alignPreviewInk();
       updateSelection();
+      verifyReturned?.();
+      if (priorRecords) restoreRecords?.(priorRecords);
       const restored = saved || (refresh || paging ? previous : undefined);
       const source = historical || highlightRange || line !== undefined || !!match || !!endLine ||
         (restored?.sourceMode ?? (restored?.atLine !== undefined || restored?.end > restored?.start));
@@ -4850,6 +5175,10 @@
         setPreviewText("");
         lineNumbers.textContent = "";
         status.textContent = message;
+        if (pending) {
+          missingReader=pending;
+          if (fileTabs.pinned(path,repository)) locateReader(status,pending,request);
+        }
       }
       if (highlightRange) {
         by("sideRangeHelp").textContent=message;
@@ -5398,7 +5727,7 @@
     if (by("treeActions").matches(":popover-open")) treeMenu.close(true);
     else showTreeActions(event.currentTarget);
   };
-  function fileEntry(entry) {
+  function fileEntry(entry,neighbors) {
     const item = document.createElement("li");
     const directory = entry.kind === "directory";
     const repository = treeRepository, repositoryLabel = treePicker.selectedOptions[0]?.text;
@@ -5449,9 +5778,16 @@
     const stem=document.createElement("span");
     const extension=directory ? undefined : fileExtension(entry.name);
     const keep=extension ? Math.min(4,Math.max(0,extension.index-4)) + extension[0].length : 0;
-    stem.textContent=entry.name.slice(0,entry.name.length-keep);
-    name.append(stem);
-    if (keep) name.append(entry.name.slice(-keep));
+    const distinct=!directory && distinctiveFilename(entry.name,neighbors);
+    if (distinct) {
+      row.setAttribute("aria-label",entry.name);
+      stem.textContent=entry.name.slice(0,entry.name.indexOf(distinct.slice(0,-extension[0].length)));
+      name.append(stem,"…"+distinct);
+    } else {
+      stem.textContent=entry.name.slice(0,entry.name.length-keep);
+      name.append(stem);
+      if (keep) name.append(entry.name.slice(-keep));
+    }
     row.append(glyph,name);
     markEdited(row);
     item.append(row);
@@ -5487,14 +5823,15 @@
         pageCount++;
       } while (!cursor && next && pageCount < loadedPages);
       list.dataset.pages = String(cursor ? loadedPages + pageCount : pageCount);
+      const names=entries.map(item=>item.name);
       if (cursor) {
-        note.before(...entries.map(fileEntry));
+        note.before(...entries.map(entry=>fileEntry(entry,names)));
       } else {
         const existing = new Map(Array.from(list.children, item => [item.firstElementChild?.dataset.path, item]));
         const items = entries.map(entry => {
           const item = existing.get(entry.path);
           const sameKind = item && item.firstElementChild.hasAttribute("aria-expanded") === (entry.kind === "directory");
-          return sameKind ? item : fileEntry(entry);
+          return sameKind ? item : fileEntry(entry,names);
         });
         // Keep surviving rows connected. Detaching and refocusing a folder
         // fires focusin, which can clear the selection just restored by a move.
@@ -5988,7 +6325,7 @@
     by("sideBack").disabled = !m.canGoBack;
     by("sideForward").disabled = !m.canGoForward;
     by("sideReload").disabled = !url;
-    by("annotatePreview").disabled = !m.canAnnotate;
+    by("annotationRetry").disabled=by("annotatePreview").disabled = !m.canAnnotate;
     describeAddress();
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
@@ -6013,7 +6350,7 @@
       if (control) by(control).click();
       else if (m.action === "forkLatest") api.postMessage({type:"forkLatest",conversationKey});
       else if (m.action === "archivePrompt" || m.action === "deletePrompt")
-        api.postMessage({type:"deleteChat",conversationKey,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
+        api.postMessage({type:"deleteChat",conversationKey,removalDecision:m.removalDecision,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
     } else if (m.type === "showProjects") {
       showProjects();
       by("newProject").focus();
@@ -6332,6 +6669,9 @@
       if (locked) {conversationKey = m.conversationKey;clearHighlight();}
       else updateSelection();
       renderSessions();
+    } else if (m.type === "reportJump") {
+      fileDocument.jump(m);
+      linkedDocument.jump(m);
     } else if (m.type === "browserState") browserState(m);
   });
   updateLayout();

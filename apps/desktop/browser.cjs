@@ -80,13 +80,15 @@ function annotationRegion(rect, size) {
 // Chromium's native Find supports case sensitivity but has no end-of-word
 // boundary. Run only the whole-word search in the sandboxed page's isolated
 // world. Return ordinals, never page text or references to the page.
-function findWholeWord(text,matchCase,ordinal) {
+function findWholeWord(text,matchCase,ordinal,measureOnly=false,word=true) {
   const prior=globalThis.cfWordRange;
   const selection=window.getSelection();
-  if (prior && selection.rangeCount && selection.getRangeAt(0)===prior) selection.removeAllRanges();
-  globalThis.cfWordRange=undefined;
+  if (!measureOnly) {
+    if (prior && selection.rangeCount && selection.getRangeAt(0)===prior) selection.removeAllRanges();
+    globalThis.cfWordRange=undefined;
+  }
   if (!text || !document.body) return [0,0];
-  const pattern=new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])"+RegExp.escape(text)+"(?![\\p{L}\\p{M}\\p{N}_])",matchCase?"gu":"giu");
+  const pattern=new RegExp(word ? "(?<![\\p{L}\\p{M}\\p{N}_])"+RegExp.escape(text)+"(?![\\p{L}\\p{M}\\p{N}_])" : RegExp.escape(text),matchCase?"gu":"giu");
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   const ignoreCase=matchCase && new RegExp(pattern.source,"giu");
   let group, content="", nodes=[], count=0, first, last, target, alternate=0;
@@ -124,13 +126,14 @@ function findWholeWord(text,matchCase,ordinal) {
   const range=document.createRange();
   range.setStart(target.start.node,target.from);
   range.setEnd(target.end.node,target.to);
+  if (measureOnly) return [ordinal,count,0,range.getBoundingClientRect().toJSON()];
   selection.removeAllRanges();
   selection.addRange(range);
   globalThis.cfWordRange=range;
   target.start.node.parentElement.scrollIntoView({block:"nearest",inline:"nearest"});
   const rect=range.getBoundingClientRect();
   if (rect.top<0 || rect.bottom>innerHeight) window.scrollBy(0,rect.top-innerHeight/2);
-  return [ordinal,count];
+  return [ordinal,count,0,range.getBoundingClientRect().toJSON()];
 }
 
 function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, captureAnnotationTarget, chatContents = win.webContents) {
@@ -147,13 +150,14 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   const positions=new Map(), queries=new Map();
   const entryKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL()]);
   const matchKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL(),findText,matchCase,wholeWord]);
-  let bookmarked, restoring, lastMatch;
+  let bookmarked, restoring, lastMatch, matchArea;
   async function wordSearch(contents,ordinal,clear=false) {
     const ticket=++wordTicket;
     const args=JSON.stringify([clear?"":findText,matchCase,ordinal]);
     try {
-      const [at,total,alternate]=await contents.executeJavaScriptInIsolatedWorld(1002,[{code:"("+findWholeWord.toString()+")(..."+args+")"}]);
+      const [at,total,alternate,area]=await contents.executeJavaScriptInIsolatedWorld(1002,[{code:"("+findWholeWord.toString()+")(..."+args+")"}]);
       if (ticket!==wordTicket || disposed || clear) return;
+      matchArea=area;
       caseHits=Number.isSafeInteger(alternate) ? alternate : 0;
       findCount=total ? at+" of "+total : "No matches";
       lastMatch=total ? {text:findText,ordinal:at,total,matchCase,wholeWord} : undefined;
@@ -170,7 +174,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   }
   function clearFind() {
     if (wholeWord && view) void wordSearch(view.webContents,0,true);
-    restoring=lastMatch=undefined;
+    restoring=lastMatch=matchArea=undefined;
     findId=undefined;
     findText=findCount="";
     caseHits=0;
@@ -222,6 +226,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const contents = view.webContents;
     contents.on("found-in-page", (_event,result)=>{
       if (result.requestId!==findId) return;
+      if (result.selectionArea?.width) matchArea=result.selectionArea;
       // Chromium can send a final 0/0 for the same request just before returning
       // the reloaded document's matches. It must not consume the saved ordinal.
       if (restoring && !result.matches) {
@@ -429,6 +434,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         queries.set(key,{text:message.text,matchCase,wholeWord});
         if (queries.size>40) queries.delete(queries.keys().next().value);
         if (!message.text) {clearFind(); report(); break;}
+        matchArea=undefined;
         findText=message.text;
         if (wholeWord) {
           const ordinal=restoring?.ordinal ?? (lastMatch ? lastMatch.ordinal+(message.forward===false ? -1 : 1) : 1);
@@ -467,11 +473,27 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         throw Error("Open a local preview before selecting an area.");
       const attach = captureAnnotationTarget?.();
       if (!attach) throw Error("Choose an idle workspace conversation to add a comment.");
-      const epoch = selectionEpoch, bounds = view.getBounds(), zoom = contents.getZoomFactor();
-      const capture = await contents.capturePage();
-      if (disposed || !mounted || epoch !== selectionEpoch || capture.isEmpty() ||
-          bounds.width !== view.getBounds().width || bounds.height !== view.getBounds().height || zoom !== contents.getZoomFactor())
-        throw Error("The preview changed. Select the area again.");
+      // Find and the loading indicator both resize the native page view.
+      // Let layout settle, retry once if its size changed, never cross navigation.
+      const epoch=selectionEpoch, page=contents.getURL();
+      const ensurePage=()=>{
+        if (disposed || !mounted || epoch!==selectionEpoch || contents.isDestroyed() ||
+            contents.getURL()!==page || contents.isLoadingMainFrame() || failedUrl)
+          throw Error("The preview changed. Check the current page.");
+      };
+      let bounds, zoom, capture;
+      for (let attempt=0;attempt<2;attempt++) {
+        await new Promise(resolve=>setTimeout(resolve,140));
+        ensurePage();
+        bounds=view.getBounds();
+        zoom=contents.getZoomFactor();
+        capture=await contents.capturePage();
+        ensurePage();
+        const now=view.getBounds();
+        if (bounds.width===now.width && bounds.height===now.height && zoom===contents.getZoomFactor()) break;
+        if (attempt) throw Error("The preview is still resizing.");
+      }
+      if (capture.isEmpty()) throw Error("The preview is empty.");
       // Use one pixel representation for both the selector and the final crop at any display scale.
       const png = capture.toPNG();
       const image = nativeImage.createFromBuffer(png);
@@ -479,7 +501,27 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       const viewport = {width:Math.round(bounds.width / zoom), height:Math.round(bounds.height / zoom)};
       if (snapshot?.id) previousAnnotation=snapshot;
       snapshot = {image,size,token,attach,viewport,zoom};
-      return {token, image:"data:image/png;base64," + png.toString("base64"), ...size};
+      // Chromium does not consistently return a viewport rectangle for a
+      // native Find. Measure the same ordinal without changing the selection.
+      let area;
+      if (lastMatch && lastMatch.text===findText) {
+        const {ordinal,total}=lastMatch;
+        const args=JSON.stringify([findText,matchCase,ordinal,true,wholeWord]);
+        const measured=await contents.executeJavaScriptInIsolatedWorld(1002,
+          [{code:"("+findWholeWord.toString()+")(..."+args+")"}]).catch(()=>undefined);
+        ensurePage();
+        area=measured?.[1]===total ? measured[3] : matchArea;
+      }
+      let match;
+      if (area && area.width>0 && area.height>0) {
+        const sx=size.width/viewport.width, sy=size.height/viewport.height;
+        const x=Math.max(0,Math.floor((area.x-250)*sx)), y=Math.max(0,Math.floor((area.y-15)*sy));
+        const right=Math.min(size.width,Math.ceil((area.x+area.width+28)*sx));
+        const bottom=Math.min(size.height,Math.ceil((area.y+area.height+15)*sy));
+        if (right>x && bottom>y && area.y+area.height>0 && area.y<viewport.height)
+          match={x,y,width:right-x,height:bottom-y};
+      }
+      return {token, match, image:"data:image/png;base64," + png.toString("base64"), ...size};
     }
     if (!snapshot || snapshot.token !== request?.token) throw Error("Select the preview area again.");
     if (request.action === "cancel") { snapshot=request.restore ? previousAnnotation : undefined; previousAnnotation=undefined; return; }
