@@ -4024,7 +4024,7 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 @container conversation-header (max-width:32rem) {
   body > header .conversation-heading { flex-basis:0 }
   body > header .conversation-title-row { flex-wrap:nowrap }
-  body > header #conversationTitle { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; text-wrap:balance }
+  body > header .conversation-title-row:not(:has(#jobMonitorToggle:not([hidden]))) #conversationTitle { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; text-wrap:balance }
   body > header:has(.conversation-heading) #workspaceMenuToggle { flex:none; max-width:100% }
 }
 @media (max-height:460px) {
