@@ -74,12 +74,13 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await page.mouse.move(badge.x+badge.width/2,badge.y+badge.height/2);
     const summary=disclosure.locator("#pasteReferencePreview");
     await summary.waitFor();
-    assert.match(await summary.textContent(),/10 lines · 20 words · Expected totals/);
+    assert.equal(await summary.textContent(),"[1] · 10 lines · 20 words · ≈40 tokens · Expected totals");
     assert.equal((await page.locator("#composer").boundingBox()).height,foldedHeight);
     const second=await badges.nth(1).boundingBox();
     assert.ok(second.x>=badge.x+badge.width-1);
     await page.mouse.move(second.x+second.width/2,second.y+second.height/2);
     await page.waitForFunction(()=>document.querySelector("#pasteReferencePreview").textContent.includes("Actual totals"));
+    assert.equal(await summary.textContent(),"[2] · 10 lines · 20 words · ≈35 tokens · Actual totals");
     await page.mouse.move(2,2);
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");

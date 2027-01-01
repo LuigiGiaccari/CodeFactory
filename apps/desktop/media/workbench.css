@@ -4192,3 +4192,9 @@ body:has(.queue-editor:focus) #send:not([data-resolve-limit=true]) #sendLabel::a
 #projectDiffFind #projectDiffDestination { display:flex; flex-wrap:wrap; gap:3px 8px; }
 #diffDuplicates { max-height:8em; overflow:auto; overflow-wrap:anywhere; }
 #diffDuplicates button { display:block; text-align:left }
+#jobsDialog #failedRunHeading:not([hidden]) { display:block; margin-top:8px }
+#jobsDialog #jobPassingLog summary,#jobsDialog #failedRunHeading { background:var(--field); border-radius:4px; padding:6px 8px }
+#jobsDialog #jobPassingOutput { border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:10px }
+#jobDelta button + button, #jobReuse + button { margin-inline-start:5px }
+#mcpArgs .mcp-pair:not([hidden]) { display:inline-flex; gap:4px }
+#notePair mark { background:color-mix(in srgb, currentColor 12%, transparent); color:inherit; text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:2px }
