@@ -70,7 +70,7 @@ function workFailureExcerpt(target, fallback) {
 }
 if (typeof module!=="undefined") module.exports={workFailureExcerpt,tableGroupStarts};
 
-function createDesktopTranscript(chat, openRestart) {
+function createDesktopTranscript(chat, openRestart, replyDetail = () => document.getElementById("responseDetail")?.value) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -2136,7 +2136,7 @@ function createDesktopTranscript(chat, openRestart) {
           const hasWork = summary?.files.length || summary?.commands.length;
           if (hasWork) workSummary(article, summary);
           if (source) {
-            if (document.getElementById("responseDetail")?.value === "compact") compactReply(body,source);
+            if (replyDetail() === "compact") compactReply(body,source);
             // Only fold a brief paragraph into the header. Keep the footer within
             // reach at the end of longer answers, code, tables and recorded work.
             const compact = !hasWork && body.firstElementChild?.matches("p:only-child") && body.textContent.length <= 160;
