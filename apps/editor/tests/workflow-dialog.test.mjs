@@ -10,12 +10,14 @@ test("filtered call reports retain ranking and scope, and exclude request data",
   const filter={model:'=1+2,"test"',failures:true,order:"tokens"};
   const snapshot={cost:{calls:1,tokens:{totalTokens:7},unknownCalls:1},inferences:[
     {index:109,model:filter.model,status:"failed",kind:"completion",durationMs:345,usage:{inputTokens:5,outputTokens:2},
-      request:"private text",response:"private text"}
+      failureSummary:"HTTP 429",request:"private text",response:"private text"}
   ]};
   const csv=callsCsv(snapshot,filter), markdown=usageMarkdown(snapshot,{},filter);
   const selected={callIndex:109};
   for (const text of [callsCsv(snapshot,selected),usageMarkdown(snapshot,{},selected)]) {
     assert.match(text,/Selected call #109/);
+    assert.match(text,/Failure details/);
+    assert.match(text,/HTTP 429/);
     assert.doesNotMatch(text,/private text/);
   }
   assert.ok(csv.includes('109,"\'=1+2,""test""","completion","failed",345,5,,,2,7,'));
@@ -1130,6 +1132,7 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   ui.receive({type:"cost",cost:summary});
   ui.click("openInsights");
   const call=index=>({index,model:index===3?"large":"small",kind:"completion",status:index===3?"failed":"success",
+    ...(index===3 && {failureSummary:"HTTP 503",failure:{type:"provider",httpStatus:503}}),
     tokenMix:{read:2,write:1,input:3,output:4,unclassified:0,inputReported:true},usage:{inputTokens:6,cachedInputTokens:2,cacheWriteTokens:1,outputTokens:4},
     cost:{currency:"USD",source:"estimated",amount:0.03}});
   const state={type:"requestInsights",conversationKey,requests:[],budget:{currency:"USD",amount:5},startedAt:"2026-01-02T03:04:00Z"};
@@ -1144,6 +1147,12 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   ui.get("inferenceChart").children[0].onclick();
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
+  assert.equal(JSON.parse(ui.get("inferenceJson").textContent).failure.httpStatus,503);
+  assert.equal(ui.get("inferenceFailure").hidden,false);
+  assert.equal(ui.get("inferenceFailureReason").textContent,"HTTP 503");
+  ui.get("inferenceChart").children[1].onclick();
+  assert.equal(ui.get("inferenceFailure").hidden,true);
+  assert.equal(ui.get("inferenceFailureReason").textContent,"");
   ui.get("budgetAmount").value="123.45";
   ui.get("budgetCurrency").value="EUR";
   ui.get("inferenceModel").value="model:large";

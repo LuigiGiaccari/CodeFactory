@@ -2956,6 +2956,7 @@ function inferenceHistory(by,desktop) {
     if (!single) return;
     if (single.hidden !== !call) {
       single.hidden=!call;
+      by(call ? "toggleInferenceBreakdown" : "inferenceDetails").before(by("inferenceFailure"));
       showBreakdown(false);
     }
     if (!call) return;
@@ -3053,6 +3054,8 @@ function inferenceHistory(by,desktop) {
       by("inferenceMissingDetail").textContent=note;
       by("inferenceMissing").hidden=!note;
     } else by("inferenceDetails").textContent=call ? describe(call) : "";
+    by("inferenceFailureReason").textContent=call?.failureSummary ?? "";
+    by("inferenceFailure").hidden=call?.status!=="failed";
     by("inferenceDebug").hidden=!call;
     by("inferenceJson").textContent=call ? JSON.stringify(call,null,2) : "";
   }

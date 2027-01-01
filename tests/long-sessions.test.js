@@ -253,7 +253,9 @@ test("usage insights page archived calls and export full accounting without tran
   const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
     session.messages=[{role:"user",content:"personal prompt"}];
     session.ledger=[{kind:"import-total",usage:{totalTokens:13}},...Array.from({length:212},(_,i)=>({
-      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",durationMs:i%2 ? undefined : i,usage:{
+      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",durationMs:i%2 ? undefined : i,
+      ...(i===0 && {failure:{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded",message:"personal prompt"},
+        headers:{authorization:"personal prompt"},transportReason:"personal prompt"}}),usage:{
         inputTokens:80+i,cachedInputTokens:20,cacheWriteTokens:10,outputTokens:30
       },cost:{source:"measured",amount:0,currency:"USD"}
     }))];
@@ -283,6 +285,9 @@ test("usage insights page archived calls and export full accounting without tran
   assert.deepEqual(exported.inferences,[...oldest.inferences,...middle.inferences,...newest.inferences]);
   assert.equal(exported.inferences[0].model,"b");
   assert.equal(exported.inferences[0].status,"failed");
+  assert.deepEqual(exported.inferences[0].failure,{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded"}});
+  assert.equal(exported.inferences[0].failureSummary,"HTTP 429 · rate_limit_exceeded");
+  assert.equal(failed.inferences[1].failureSummary,"No failure details were recorded for this call.");
   assert.deepEqual(exported.inferences[0].tokenMix,{
     read:20,write:10,input:50,output:30,unclassified:0,incompleteCalls:0,inputReported:true
   });

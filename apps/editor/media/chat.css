@@ -128,6 +128,8 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #inferenceChart:empty { min-height:0 }
 .inference-section .tools { margin:.5rem 0 }
 #inferencePage,#inferenceDetails,#inferenceTotals { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#inferenceFailure { margin:.5rem 0; padding-inline-start:.6rem; border-inline-start:2px solid var(--review-error,var(--vscode-editorError-foreground,currentColor)); overflow-wrap:anywhere }
+#inferenceFailure strong { display:block }
 #inferenceDebug pre { max-height:16rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .usage-table { max-width:100%; overflow:auto }
 .usage-table table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.88rem }
