@@ -29,7 +29,7 @@ export async function workspaceCheckSources(workspace,{preview=false,guide="",li
         for(const [i,text] of lines.entries()) {
           if(text.trim() && text.length<=500 && (!nearest || Math.abs(i+1-line)<Math.abs(nearest-line))) nearest=i+1;
         }
-        const error=Error(name+" · "+(lines.length-Number(lines.at(-1)===""))+" lines. Choose a non-empty line up to 500 characters.");
+        const error=Error(name+" · "+(lines.length-Number(lines.at(-1)===""))+" lines. Choose an existing, non-empty line up to 500 characters.");
         error.nearest=nearest;
         throw error;
       }

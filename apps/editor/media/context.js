@@ -87,7 +87,7 @@ function mentionAttachmentLinks(by,post,draft) {
     const enabled=originalCheck && !inside;
     if (enabled!==field.spellcheck) field.spellcheck=enabled;
   }
-  if (ink) {
+  if (ink && typeof ResizeObserver!=="undefined") {
     new ResizeObserver(()=>{
       ink.style.width=field.clientWidth+"px";
       ink.style.height=field.clientHeight+"px";

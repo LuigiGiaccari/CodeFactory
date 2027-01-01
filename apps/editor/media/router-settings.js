@@ -686,7 +686,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         undo.type="button";
         undo.textContent="Undo saved "+(key==="conversation"?"conversation":"subagent")+" order";
         const expires=Date.now()+120000;
-        setTimeout(()=>undo.remove(),120000);
+        setTimeout(()=>undo.remove(),120000)?.unref?.();
         undo.onclick=()=>{
           if(pending || running || selected.id!==id || Date.now()>expires || changed(orders[key],saved)) return;
           // The host checks both previous ranks against the current profile on disk.
