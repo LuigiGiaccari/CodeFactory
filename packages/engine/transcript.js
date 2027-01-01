@@ -13,19 +13,41 @@ const nativeMarkdown = Symbol("native Markdown");
 const textBlock = value => typeof value === "string" ? value : Array.isArray(value)
   ? value.filter(part => part?.type === "text" && typeof part.text === "string").map(part=>part.text).join("\n") : "";
 
+function startsTurn(row) {
+  return row.role==="user" && !row.steering && !row.sideQuestion;
+}
+
+// Derive display turns from visible prompts rather than raw tool events. Keep
+// bounded excerpts in the renderer and revalidate the revision before sharing.
+export async function inspectConversation(home,{workspace,sessionId}) {
+  const manifest=await readManifest(home,workspace,sessionId);
+  const turns=[];
+  let reply="";
+  for await (const row of visibleMessages(home,manifest,undefined,undefined,terminalTurnsByIndex(manifest))) {
+    if (startsTurn(row)) {
+      turns.push({prompt:row.text.trim().slice(0,240),reply});
+      reply="";
+    } else if (!reply && row.role==="assistant") reply=row.text.trim().slice(0,240);
+  }
+  return {turns:turns.reverse(),revision:manifest.updatedAt};
+}
+
 // Invisible, per-document turn boundaries keep Markdown headings and even
 // unfinished code fences inside a message unambiguous during a later import.
-export async function exportConversation(home,{workspace,sessionId,title,throughIndex,includeSource=false}) {
+export async function exportConversation(home,{workspace,sessionId,title,throughIndex,includeSource=false,clean=false,range}) {
   const manifest=await readManifest(home,workspace,sessionId);
   if (throughIndex !== undefined && (!Number.isSafeInteger(throughIndex) || !Number.isSafeInteger(throughIndex+1) || throughIndex<0))
     throw Error("Choose a saved message to export.");
+  if (range && (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from<1 ||
+      range.to<range.from || range.revision!==manifest.updatedAt || throughIndex!==undefined))
+    throw Error("The shared selection changed. Reopen Share and choose the turns again.");
   const displayTitle=title || await renamedConversationTitle(home,workspace,sessionId) || manifest.title || "Conversation";
   const heading=displayTitle.replace(/[\r\n]+/g," ").slice(0,160);
-  const id=randomUUID(), boundary="\n\n<!-- codefactory-turn "+id+" -->\n\n";
+  const id=randomUUID(), boundary=clean ? "\n\n" : "\n\n<!-- codefactory-turn "+id+" -->\n\n";
   const source="codefactory://chat/"+sessionId+(throughIndex === undefined ? "" : "/"+throughIndex);
-  const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->"+
+  const header="# "+heading+(clean ? "" : "\n<!-- CodeFactory transcript "+id+" -->")+
     (includeSource ? "\n\n[CodeFactory source]("+source+")" : "");
-  const turns=[];
+  const turns=[], starts=[];
   let bytes=Buffer.byteLength(header)+1;
   for await (const row of visibleMessages(home,manifest,throughIndex === undefined ? undefined : throughIndex+1,undefined,terminalTurnsByIndex(manifest))) {
     if (throughIndex !== undefined && !turns.length && (row.index !== throughIndex || row.role !== "user" || row.sideQuestion || row.steering))
@@ -36,8 +58,13 @@ export async function exportConversation(home,{workspace,sessionId,title,through
     bytes+=Buffer.byteLength(section);
     if (bytes>limit) throw Error("The conversation exceeds the 32 MiB transcript limit.");
     turns.push(section);
+    if (range && startsTurn(row)) starts.push(turns.length);
   }
   if (!turns.length) throw Error("This conversation has no messages to export.");
+  if (range) {
+    if (range.to>starts.length) throw Error("Choose a turn in this conversation.");
+    return header+turns.slice(starts[starts.length-range.to-1] || 0,starts[starts.length-range.from]).reverse().join("")+"\n";
+  }
   return header+turns.reverse().join("")+"\n";
 }
 

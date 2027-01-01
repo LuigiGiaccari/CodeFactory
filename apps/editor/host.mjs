@@ -41,7 +41,7 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights","exportInferenceCalls"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup",
-    "memory","memoryOpenFile","memoryRemove","memoryRestore","memorySource","memorySave","memorySetting","lessonList","lessonCorrect","lessonForget"]);
+    "memory","memoryPreview","memoryOpenFile","memoryRemove","memoryRestore","memorySource","memorySave","memorySetting","lessonList","lessonCorrect","lessonForget"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const openQueueFiles=queuedAttachmentPanels(api,getEngine);
   const pendingQueueFiles=new Map();
@@ -691,9 +691,9 @@ export function createChatHost(api) {
           if(key!==conversationKey) return;
           const token=randomUUID();
           checkPreview={key,token,workspace,excerpts:info.excerpts};
-          post("workspaceCheckPreview",{...info,token});
+          post("workspaceCheckPreview",{...info,token,scan:message.scan});
         } catch(error) {
-          if(key===conversationKey) post("workspaceCheckPreview",{error:error.message});
+          if(key===conversationKey) post("workspaceCheckPreview",{error:error.message,nearest:error.nearest,scan:message.scan});
         }
       } else if (message.type==="jobEvidence") {
         const key=conversationKey;
@@ -717,7 +717,7 @@ export function createChatHost(api) {
         const instance=await getEngine();
         let id=message.id;
         if (message.type==="jobStart") {
-          const job=await instance.startJob({...scope,command:message.command,args:message.args,folder:message.folder,signal:lifetime.signal,
+          const job=await instance.startJob({...scope,command:message.command,args:message.args,folder:message.folder,snapshotPath:message.snapshotPath,signal:lifetime.signal,
             approveCommand:proposal=>api.approveCommand?.(proposal,lifetime.signal)});
           id=job.id;
         }
@@ -764,7 +764,7 @@ export function createChatHost(api) {
       } else if (message.type==="exportInferenceCalls" && api.saveCallReport) {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
-        const filter={model:message.model,failures:message.failures===true,order:message.order};
+        const filter={model:message.model,failures:message.failures===true,order:message.order,...(message.cause && {cause:message.cause})};
         if (message.markedCalls!==undefined) {
           const ids=message.markedCalls;
           if (!Array.isArray(ids) || !ids.length || new Set(ids).size!==ids.length ||
@@ -798,13 +798,14 @@ export function createChatHost(api) {
         if (!workspace || key!==conversationKey) return;
         try {
           const instance=await getEngine();
-          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId});
+          const filter=message.matching && {model:message.model,failures:message.failures===true,order:message.order,cause:message.cause};
+          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,...(filter && {filter})});
           if (key!==conversationKey || lifetime.signal.aborted) return;
-          const text=usageMarkdown(snapshot,message.context);
+          const text=usageMarkdown(snapshot,message.context,filter);
           let status;
           if (message.type==="copyUsageSummary") {
             await api.copyUsageSummary(text);
-            status="Summary copied.";
+            status=filter ? "Copied "+snapshot.inferences.length+" matching calls." : "Summary copied.";
           } else {
             const file=await api.saveUsageSummary(text);
             status=file ? "Summary saved to "+file+"." : "";
@@ -824,7 +825,7 @@ export function createChatHost(api) {
             if (!sessionId) await refreshSession(result.sessionId);
           }
           const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,
-            before:message.before,failures:message.failures,model:message.model,order:message.order,
+            before:message.before,failures:message.failures,model:message.model,order:message.order,...(message.cause && {cause:message.cause}),
             includeTotals:!!api.saveCallReport && (message.before==null || message.restore===true)});
           if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
@@ -961,7 +962,7 @@ export function createChatHost(api) {
           if (preview) post(response,{...reply,line:result?.draft.trimStart().split(/\r?\n/,1)[0].slice(0,300)});
           else post(response,{...reply,result});
         } catch (error) { post(response,{...reply,error:error.message}); }
-      } else if (["memory","memoryOpenFile","memorySave","memoryRemove","memoryRestore","memorySource","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
+      } else if (["memory","memoryPreview","memoryOpenFile","memorySave","memoryRemove","memoryRestore","memorySource","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
         if (message.conversationKey!==conversationKey) throw Error("The conversation changed. Reopen Memory.");
         const owner=conversationKey, folder=workspace;
         const instance=await getEngine();
@@ -969,6 +970,12 @@ export function createChatHost(api) {
         if (!["memory","lessonList"].includes(message.type) && api.canManageProfile && !api.canManageProfile())
           throw Error("Open a trusted CodeFactory window to change memory.");
         for (const [id,note] of removedNotes) if (note.owner!==owner || note.folder!==folder) removedNotes.delete(id);
+        if (message.type==="memoryPreview") {
+          if(!folder) throw Error("Choose a workspace to preview notes.");
+          const ids=await instance.previewMemory({workspace:folder,prompt:String(message.prompt || "").slice(0,2000),model:message.model});
+          if(owner===conversationKey) post("memoryPreview",{ids,ticket:message.ticket,conversationKey});
+          return;
+        }
         if (message.type==="memorySource") {
           if (!api.openMemorySource || !folder) throw Error("Open this note in its original folder.");
           const notes=await instance.listMemory({workspace:folder});
@@ -1056,7 +1063,7 @@ export function createChatHost(api) {
               if (runRequested) return;
               const choice = ["archive","delete"].includes(message.removalChoice) ? message.removalChoice : undefined;
               removalTicket={id:randomUUID(),choice};
-              post("chooseChatRemoval",{conversationKey,ticket:removalTicket.id,title:record.title || sessionId,choice});
+              post("chooseChatRemoval",{conversationKey,removalDecision:message.removalDecision,ticket:removalTicket.id,title:record.title || sessionId,choice});
               return;
             }
             const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";

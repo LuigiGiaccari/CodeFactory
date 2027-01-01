@@ -76,7 +76,7 @@ function tabCaptionOptions(titles,compact) {
 
 // The sidebar may have more neighbors than the tab strip. Apply the same
 // collision checks to the entire list, including titles with shared verbs.
-function sidebarCaptions(titles) {
+function sidebarCaptions(titles,descriptive=false) {
   const compact=compactTabTitles(titles,new Map(titles.map(title=>[title,""])));
   const result=new Map();
   for (const [title,options] of tabCaptionOptions(titles,compact)) {
@@ -94,10 +94,11 @@ function sidebarCaptions(titles) {
     endings.set(key,(endings.get(key)||0)+1);
   }
   for (const title of titles) {
-    if (result.has(title) || title.length<=22 || !/^(?:add|isolate|compare|verify|update|check|review|investigate|inspect)\s/iu.test(title) ||
+    const compact=result.get(title);
+    if ((compact && (!descriptive || compact.includes(" ") || /\d/u.test(compact))) || title.length<=22 || !/^(?:add|isolate|compare|verify|update|check|review|investigate|inspect)\s/iu.test(title) ||
         /\b(?:no|not|never|cannot|without|except|unless)\b|n['’]t\b/iu.test(title)) continue;
     const tail=lastPhrase(title), key=tail.toLowerCase();
-    if (!tail || endings.get(key)!==1 || reserved.has(key)) continue;
+    if (!tail || endings.get(key)!==1 || reserved.has(key) || compact && (tail.length>22 || !tail.includes(" "))) continue;
     result.set(title,tail.charAt(0).toUpperCase()+tail.slice(1));
     reserved.add(key);
   }
@@ -2986,7 +2987,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const titles=rows.map(row=>row.title || "New conversation");
-    const prefixes=conversationTitlePrefixes(titles), captions=sidebarCaptions(titles);
+    const prefixes=conversationTitlePrefixes(titles), captions=sidebarCaptions(titles,true);
     for (const [index,row] of rows.entries()) {
       const activeList = !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId,row.archived]);
@@ -3006,6 +3007,15 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
       setConversationTitle(name,title,prefixes.get(title),captions.get(title));
+      open.querySelector(".filter-title-hit")?.remove();
+      const query=source==="filter" && (temporaryRule || savedFilters.get(filter))?.title;
+      if (query && captions.has(title) && !captions.get(title).toLowerCase().includes(query.toLowerCase())) {
+        const terms=query.split(/\s+/).filter(Boolean).map(RegExp.escape);
+        const fragment=document.createElement("small");
+        fragment.className="filter-title-hit";
+        appendSearchHighlights(fragment,title,new RegExp(terms.join("|"),"giu"));
+        open.append(fragment);
+      }
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
@@ -3156,6 +3166,23 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       }
       box.append(save);
       broaden("Restore filter");
+      const original=savedFilters.get(filter);
+      if (original) {
+        const describe=item=>[item.title || "Any title",...([item.status,...(item.statuses || [])].map(x=>
+          [...by("workspaceFilterStatus").options].find(o=>o.value===x)?.textContent || "Any status")),
+          item.projectId && snapshot.projects.find(p=>p.id===item.projectId)?.name,matchingRows(item,false).length+" chats"].filter(Boolean).join(" · ");
+        const hint=document.createElement("small");
+        hint.hidden=true;
+        const attach=(control,summary)=>{
+          control.title=summary;
+          control.onmouseenter=control.onfocus=()=>{hint.textContent=summary;hint.hidden=false;};
+          control.onmouseleave=control.onblur=()=>{hint.hidden=true;};
+        };
+        attach(box.lastElementChild,"Restore · "+describe(rule)+" → "+describe(original));
+        const update=[...box.children].find(button=>button.textContent==="Update this filter");
+        if (update) attach(update,"Update · "+describe(original)+" → "+describe(rule));
+        box.append(hint);
+      }
     }
   }
   function matchingRows(rule,sort=true) {
@@ -3372,7 +3399,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     pinnedSection.hidden = !!filter && noPins;
     revealCurrent();
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,
+    peerTitles:target=>savedRows().filter(row=>row.sessionId!==target.sessionId && (row.projectId ?? null)===(target.projectId ?? projectId ?? null)).map(row=>row.title),
+    status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
     reviewInfo(row) {
       const state=commandStates.get(activityKey(row)), key=skipKey(row);
       return {skipped:skippedReviews.has(key),commands:state?.revision===row.updatedAt && state?.failed,

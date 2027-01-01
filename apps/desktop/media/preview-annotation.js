@@ -4,10 +4,16 @@
   const ctx = canvas.getContext("2d"), comment = by("annotationComment"), submit = by("stageAnnotation");
   const edit=by("editAnnotation"), text=by("annotationText"), pixels=by("annotationPixels");
   const name=by("annotationName"), choice=by("annotationChoice"), editor=by("annotationEditor");
-  const title=()=>by("sidePageTitle").textContent.split(/[?#]/)[0].replace(/[<>:"|/\\*]/g," ").trim().slice(0,45).replace(/\s+\S*$/u,(tail,at)=>at>28?"":tail) || "Preview region";
+  const title=()=>{
+    const label=by("sidePageTitle").textContent.split(/[?#]/)[0].replace(/[<>:"|/\\*]/g," ").trim().replace(/\s+/g," ") || "Preview region";
+    return label.length<=59 ? label : label.slice(0,29).trimEnd()+" … "+label.slice(-26).trimStart();
+  };
+  const failed=by("annotationFailure"), retry=by("annotationRetry"), frame=by("annotationFrame");
+  let nudged, pausedView, match;
   let token, image, region, start, staged, paused, page, address, prior, saving = false;
   const saved=new Map(), history=[], undo=by("undoCrop"), discard=by("discardAnnotationEdit");
   function remember(rect) {
+    nudged=undefined;
     history.push(rect && {...rect});
     if (history.length>24) history.shift();
   }
@@ -15,7 +21,7 @@
     if (staged) {delete staged.draft;paused=false;syncSaved();return;}
     if (!prior) return forget();
     void api.annotatePreview({action:"cancel",token,restore:true}).catch(()=>{});
-    ({token,image,staged,page,address}=prior);
+    ({token,image,staged,page,address,match}=prior);
     prior=undefined;
     paused=false;
     syncSaved();
@@ -23,21 +29,39 @@
     canvas.height=image.naturalHeight;
   }
   const zoom=by("captureZoom");
-  function resizeSource() {
+  function viewCenter() {
+    const viewport=canvas.parentElement;
+    return {zoom:zoom.value,x:(viewport.scrollLeft+viewport.clientWidth/2)/canvas.clientWidth,
+      y:(viewport.scrollTop+viewport.clientHeight/2)/canvas.clientHeight};
+  }
+  function resizeSource(savedView) {
     const viewport=canvas.parentElement;
     canvas.style.width=canvas.style.maxWidth=canvas.style.maxHeight="";
     const factor=Number(zoom.value);
     if (factor>1) {
       canvas.style.width=(canvas.getBoundingClientRect().width*factor)+"px";
       canvas.style.maxWidth=canvas.style.maxHeight="none";
-      if (region) {
-        viewport.scrollLeft=(region.x+region.width/2)*canvas.clientWidth/canvas.width-viewport.clientWidth/2;
-        viewport.scrollTop=(region.y+region.height/2)*canvas.clientHeight/canvas.height-viewport.clientHeight/2;
+      if (region || savedView) {
+        const center=(axis,length,max)=>{
+          const at=savedView?.[axis]*max;
+          if (!region) return at/max;
+          const start=region[axis], end=start+region[length];
+          return (Number.isFinite(at)?Math.min(end,Math.max(start,at)):(start+end)/2)/max;
+        };
+        viewport.scrollLeft=center("x","width",canvas.width)*canvas.clientWidth-viewport.clientWidth/2;
+        viewport.scrollTop=center("y","height",canvas.height)*canvas.clientHeight-viewport.clientHeight/2;
       }
     }
     draw();
   }
-  zoom.onchange=resizeSource;
+  zoom.onchange=()=>resizeSource();
+  frame.onclick=()=>{
+    if (!match) return;
+    remember(region);
+    region={...match};
+    resizeSource();
+    canvas.focus({preventScroll:true});
+  };
   function show() {
     history.length=0;
     choice.hidden=true;
@@ -46,11 +70,14 @@
     text.hidden=!!staged;
     by("annotationError").textContent=paused || staged?"Using the saved capture. The live page may have changed.":"";
     if (staged?.draft) by("annotationError").textContent+=" Attached comment · "+staged.comment;
+    const savedView=staged?.draft?.view || (paused && pausedView);
     paused=false;
+    frame.hidden=!match;
     dialog.showModal();
-    zoom.value="1";
-    resizeSource();
-    canvas.focus();
+    zoom.value=savedView?.zoom||"1";
+    nudged=undefined;
+    resizeSource(savedView || undefined);
+    canvas.focus({preventScroll:true});
   }
   function forget() {
     if (token) void api.annotatePreview({action:"cancel",token}).catch(()=>{});
@@ -60,6 +87,7 @@
     comment.value="";
   }
   document.addEventListener("forget-annotation",()=>{
+    failed.hidden=true;
     saved.clear();
     forget();
     syncSaved();
@@ -111,7 +139,7 @@
         await api.annotatePreview({action:"activate",token:entry.token,id:entry.staged.id});
         if (!saved.has(entry.staged.id)) return;
         by("attachmentsDialog").close();
-        ({token,image,staged,page,address}=entry);
+        ({token,image,staged,page,address,match}=entry);
         canvas.width=image.naturalWidth;
         canvas.height=image.naturalHeight;
         syncSaved();
@@ -125,7 +153,7 @@
       try {
         await api.annotatePreview({action:"activate",token:entry.token,id:entry.staged.id});
         if (!saved.has(entry.staged.id)) return;
-        ({token,image,staged,page,address}=entry);
+        ({token,image,staged,page,address,match}=entry);
         canvas.width=image.naturalWidth;
         canvas.height=image.naturalHeight;
         syncSaved();
@@ -143,6 +171,7 @@
   };
   undo.onclick=()=>{
     if (!history.length || saving) return;
+    nudged=undefined;
     region=history.pop();
     draw();
     canvas.focus();
@@ -160,6 +189,12 @@
       ctx.strokeStyle = "black";
       ctx.strokeRect(x,y,width,height);
       ctx.setLineDash([]);
+      const side=Math.min(8*canvas.width/canvas.clientWidth,width/3,height/3);
+      ctx.fillStyle="white";
+      for (const left of [x,x+width]) for (const top of [y,y+height]) {
+        ctx.fillRect(left-side/2,top-side/2,side,side);
+        ctx.strokeRect(left-side/2,top-side/2,side,side);
+      }
     }
     by("annotationCrop").hidden=!region;
     if (region) {
@@ -231,7 +266,8 @@
     const steps = directions[event.key];
     if (!steps) return;
     event.preventDefault();
-    remember(region);
+    if (!nudged || nudged.resize!==event.shiftKey || event.timeStamp-nudged.at>480) remember(region);
+    nudged={at:event.timeStamp,resize:event.shiftKey};
     region ??= {x:0,y:0,width:Math.min(32,canvas.width),height:Math.min(32,canvas.height)};
     const [dx,dy] = steps;
     if (event.shiftKey) {
@@ -251,7 +287,7 @@
     editor.hidden=true;
     const path=value=>{try {return new URL(value).pathname.slice(-56);} catch {return "";}};
     const details=by("annotationChoiceDetails");
-    details.textContent="Saved · "+name.value+" · "+path(address)+"  →  Current · "+path(by("sideAddress").value);
+    details.textContent="Saved · "+page+" · "+path(address)+"\nCurrent · "+current+" · "+path(by("sideAddress").value);
     const thumbnail=document.createElement("canvas"), source=region?pixels:canvas;
     const scale=Math.min(160/source.width,96/source.height,1);
     thumbnail.width=Math.max(1,Math.round(source.width*scale));
@@ -266,11 +302,14 @@
   };
   by("annotationResume").onclick=show;
   by("annotationFresh").onclick=()=>{dialog.close();void begin();};
+  retry.onclick=()=>by("annotatePreview").click();
   async function begin() {
+    failed.hidden=true;
     by("annotatePreview").disabled = true;
     try {
       const snapshot = await api.annotatePreview({action:"begin"});
-      if (staged) prior={token,image,staged,page,address};
+      if (staged) prior={token,image,staged,page,address,match};
+      match=snapshot.match;
       staged=undefined;
       edit.hidden=true;
       page=title();
@@ -287,7 +326,11 @@
       show();
     } catch (error) {
       if (prior) cancelCapture();
-      by("sideBrowserStatus").textContent = error.message;
+      failed.querySelector("span").textContent=/idle workspace/.test(error.message) ?
+        "Choose an idle workspace chat to attach a comment." :
+        /local preview/.test(error.message) ? "Open a local page and wait for it to load." :
+        "The preview changed or is still loading. Check the current page before retrying.";
+      failed.hidden=false;
     } finally { by("annotatePreview").disabled = false; }
   };
   comment.oninput=()=>{
@@ -309,7 +352,7 @@
         prior=undefined;
         if (staged) saved.delete(staged.id);
         staged={id:result.id,region:{...region},comment:comment.value,name:name.value};
-        saved.set(staged.id,{token,image,staged,page,address});
+        saved.set(staged.id,{token,image,staged,page,address,match});
         if (saved.size>8) saved.delete(saved.keys().next().value);
         syncSaved();
       } else forget();
@@ -328,9 +371,10 @@
   dialog.addEventListener("cancel",event=>{
     if (saving) event.preventDefault();
     else if (staged || region || comment.value) {
+      pausedView=viewCenter();
       paused=true;
       if (staged) {
-        staged.draft={name:name.value,comment:comment.value,region:region && {...region}};
+        staged.draft={view:pausedView,name:name.value,comment:comment.value,region:region && {...region}};
         syncSaved();
       }
     }

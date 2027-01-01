@@ -801,6 +801,36 @@ function memoryControls(by,post) {
   const scopeNames={user:"User",workspace:"Project · current folder",project:"Project · all folders"};
   const originFilter=browser && by("memoryOriginFilter");
   let projectName,folderName;
+  let previewTicket;
+  function compareNote() {
+    const other=entries.get(by("noteCompare").value);
+    const panel=by("notePair");
+    panel.replaceChildren();
+    if(!other) return;
+    const left={text:text.value,scope:scope.value,applyMode:applyMode.value};
+    for(const [item,peer] of [[left,other],[other,left]]) {
+      const col=document.createElement("div"), heading=document.createElement("strong");
+      heading.textContent=destination(item.scope)+" · "+(item.applyMode==="always"?"Always":"When relevant");
+      col.append(heading);
+      const lines=new Set(peer.text.split("\n"));
+      for(const line of item.text.split("\n")) {
+        const part=document.createElement(lines.has(line)?"span":"mark");
+        part.textContent=line;
+        col.append("\n",part);
+      }
+      panel.append(col);
+    }
+  }
+  if(browser) {
+    by("noteCompare").onchange=compareNote;
+    by("noteTrial").oninput=()=>{previewTicket=undefined;by("noteMatches").replaceChildren();};
+    by("testNote").onclick=()=>{
+      by("noteMatches").textContent="Checking saved notes…";
+      previewTicket="preview-"+(++sequence);
+      post("memoryPreview",{prompt:by("noteTrial").value,model:by("models").value,ticket:previewTicket,conversationKey});
+    };
+  }
+
   const destination=name=>name==="project" ? "Project · "+(projectName || "all folders") :
     name==="workspace" ? "Folder · "+(folderName || "current folder") : browser ? "Personal · all projects" : "User · all projects";
   function showDestination() {
@@ -826,10 +856,34 @@ function memoryControls(by,post) {
       const prose=value=>value.trim().split(/(\s+)/).map(word=>/[\\/_.:(){}=]|[\x60]/.test(word.slice(0,-1)) || /[\\/\x60_]/.test(word) ?
         word : word.toLowerCase().replace(/[,.!?;]+$/g,"")).join("").replace(/\s+/g," ");
       const candidates=[...entries].filter(([id,note])=>id!==list.value && note.scope!==scope.value);
+      const field=by("noteCompare"), old=field.value;
+      field.replaceChildren(new Option("Choose a saved note…",""),...[...entries].filter(([id])=>id!==list.value)
+        .map(([id,note])=>new Option(destination(note.scope)+" · "+note.text.slice(0,70),id)));
+      field.value=old===list.value?"":old;
+      compareNote();
+      const opposites=new Map();
+      for(const line of text.value.split("\n")) {
+        const parts=/^(always|never)\s+(.+)$/i.exec(prose(line));
+        if(parts) opposites.set(parts[2],parts[1]);
+      }
+      const conflict=candidates.find(([,note])=>note.text.split("\n").some(line=>{
+        const parts=/^(always|never)\s+(.+)$/i.exec(prose(line));
+        return parts && opposites.has(parts[2]) && opposites.get(parts[2])!==parts[1];
+      }));
       const exact=candidates.find(([,note])=>note.text.trim()===text.value.trim());
       const match=text.value.trim() && (exact || candidates.find(([,note])=>prose(note.text)===prose(text.value)));
-      duplicate.hidden=!match;
-      if(match) {
+      duplicate.hidden=!match && !conflict;
+      if(conflict) {
+        const [id,note]=conflict;
+        duplicate.append("Opposite instructions · "+destination(scope.value)+" and "+destination(note.scope)+". ",
+          button("Review conflict",()=>{
+            field.value=id;by("memoryTools").open=true;compareNote();field.focus();
+          }),button("Draft scope exception",()=>{
+            text.value+="\n"+(scope.value==="user"?"Exception for "+destination(note.scope)+" — follow its local instruction.":
+              "This is an exception to the "+destination(note.scope)+" instruction for "+destination(scope.value)+".");
+            updateDraft();text.focus();
+          }));
+      } else if(match) {
         const [id,note]=match;
         const saved=entries.get(list.value)?.text===text.value;
         const inspect=button("Inspect "+destination(note.scope),()=>{filterNotes(id,true);browser.choose(id);});
@@ -1008,8 +1062,8 @@ function memoryControls(by,post) {
     const value=drafts.get(id) || noteFor(id);
     text.value=value?.text ?? "";
     scope.value=value?.scope || filter.value || "user";
-    showDestination();
     applyMode.value=value?.applyMode ?? "relevant";
+    showDestination();
     const origin=noteFor(id)?.origin, source=by("memoryOrigin");
     source.hidden=!origin;
     if (origin) {
@@ -1142,6 +1196,21 @@ function memoryControls(by,post) {
         pick.setAttribute("aria-label","Save "+label);
         pick.onchange=()=>{if (pick.checked) excluded.delete(id); else excluded.add(id);updateCount();};
         pair.append(pick,row);review.append(pair);
+        if(draft.previousText && draft.previousText!==draft.text) {
+          const now=draft.text.split("\n");
+          draft.previousText.split("\n").forEach((line,i)=>{
+            if(!line.trim() || now.includes(line)) return;
+            const restore=button("Restore line "+(i+1)+" · "+line.slice(0,80),()=>{
+              const updated=[...now];
+              updated.splice(i,0,line);
+              row.click();
+              text.value=updated.join("\n");
+              updateDraft();text.focus();
+            });
+            restore.className="restore-note-line";
+            review.append(restore);
+          });
+        }
         if(change) {
           const timing=document.createElement("small");
           timing.textContent=destination(draft.scope)+" · From the next turn after saving, "+
@@ -1293,6 +1362,20 @@ function memoryControls(by,post) {
       leave.close(); dialog.close(); drafts.clear(); pending=undefined; saveAndClose=false;
       receiptNotes.clear(); renderNotices(); viewId=undefined;
     }
+    if(browser && previewTicket && message.ticket===previewTicket && (message.type==="memoryPreview" || message.type==="error")) {
+      previewTicket=undefined;
+      const panel=by("noteMatches");
+      if(message.type==="error") {panel.textContent=message.message;return true;}
+      if(conversationKey!==message.conversationKey) return true;
+      const selected=new Set(message.ids);
+      panel.textContent=selected.size+" selected of "+entries.size+" saved here · "+folderName;
+      for(const [id,note] of entries) {
+        const item=document.createElement("p");
+        item.textContent=(selected.has(id)?"Selected":"In scope only")+" · "+destination(note.scope)+" · "+note.text.slice(0,96);
+        panel.append(item);
+      }
+      return true;
+    }
     if (message.type==="memoryCollected" && message.conversationKey===conversationKey) {
       receiptNotes.clear();
       for (const note of message.notes) receiptNotes.set(note.id,note);
@@ -1328,6 +1411,9 @@ function memoryControls(by,post) {
       rememberDrafts();
     }
     if (browser) {
+      previewTicket=undefined;
+      by("noteMatches").replaceChildren();
+      by("noteTrial").value="";
       projectName=message.project;
       folderName=message.folder;
       const undo=by("memoryRemoval"), recent=by("memoryRemoved");
@@ -1804,6 +1890,36 @@ function jobOptionPair(args,i) {
 }
 // Keep the forwarded tail opaque. Resolve options in source order without
 // letting the last option of one list consume the first word of the other.
+// Reuse a value only when the entire set of options is unchanged and unambiguous.
+function reorderedJobChoice(signature,choices) {
+  const [flag,items]=JSON.parse(signature);
+  for(const [old,key] of choices) {
+    if(!/^\d+$/.test(key)) continue;
+    const [name,prior]=JSON.parse(old);
+    if(name!==flag || !prior[Number(key)] || prior.length!==items.length) continue;
+    const before=prior.map(x=>JSON.stringify(x)), now=items.map(x=>JSON.stringify(x));
+    const selected=before[Number(key)], index=now.indexOf(selected);
+    if(index>=0 && now.lastIndexOf(selected)===index &&
+        JSON.stringify(now.sort())===JSON.stringify(before.sort())) return String(index);
+  }
+}
+function commandSteps(text) {
+  let quote="",start=0;
+  const steps=[];
+  for(let i=0;i<text.length;i++) {
+    const ch=text[i];
+    if(quote) {if(ch===quote) quote="";continue;}
+    if(ch==="'" || ch==='"') {quote=ch;continue;}
+    const sep=/^(?:&&|\|\||[;|\r\n])/.exec(text.slice(i,i+2))?.[0];
+    if(!sep) continue;
+    const step=text.slice(start,i).trim();
+    if(step) steps.push(step);
+    i+=sep.length-1;
+    start=i+1;
+  }
+  if(quote) return [];
+  return [...steps,text.slice(start).trim()].filter(Boolean);
+}
 function jobSplitPlan(pasted,existing,choices=new Map()) {
   const words=[], groups=new Map(), skip=new Set(), conflicts=[];
   for(const [args,source] of [[pasted,"new"],[existing,"old"]]) {
@@ -1829,8 +1945,10 @@ function jobSplitPlan(pasted,existing,choices=new Map()) {
     const options=[["both",items.length===2?"Keep both":"Keep all"]];
     if(mixed) options.push(["new","Keep pasted"],["old","Keep existing"]);
     if(!mixed || items.length>2) items.forEach((v,i)=>options.push([String(i),"Keep #"+(i+1)+(v.value!==undefined?" · "+v.value:"")]));
-    const choice=options.find(([key])=>key===choices.get(signature))?.[0]||"both";
-    conflicts.push({flag,items,signature,choice,options});
+    const choice=options.find(([key])=>key===choices.get(signature))?.[0] ?? reorderedJobChoice(signature,choices) ?? "both";
+    const reconsider=!choices.get(signature) && choice==="both" && [...choices].some(([prior,key])=>
+      key!=="both" && JSON.parse(prior)[0]===flag);
+    conflicts.push({flag,items,signature,choice,options,reconsider});
     items.forEach(({index,source,pair},i)=>{
       if(choice==="both" || choice===source || choice===String(i)) return;
       skip.add(index);
@@ -1861,7 +1979,7 @@ function splitJobCommand(text) {
   if (started) values.push(token);
   if (!quote && values.length>1 && values[0]) return {command:values.shift(),args:values};
 }
-if (typeof module !== "undefined") module.exports = {mailCutPoint,jobSyntaxIssue,jobSplitPlan,jobOptionPair,formatJobCommand,splitJobCommand,reconcilePlan,planTasks,mailBytes};
+if (typeof module !== "undefined") module.exports = {commandSteps,mailCutPoint,jobSyntaxIssue,jobSplitPlan,jobOptionPair,formatJobCommand,splitJobCommand,reconcilePlan,planTasks,mailBytes};
 
 // Mail belongs to the sending conversation, including in secondary desktop windows.
 // Separate recipient keys let two windows edit different replies independently.
@@ -2387,6 +2505,56 @@ function conversationActions(by,post,mailStore) {
     programField.value=text;
     programField.dispatchEvent(new Event("input",{bubbles:true}));
   }
+  const stepsPanel=by("jobSteps");
+  function offerSteps(steps,lines=false) {
+    stepsPanel.replaceChildren();
+    stepsPanel.hidden=steps.length<2;
+    if(stepsPanel.hidden) return;
+    stepsPanel.append(lines?"Choose a line to edit. Other lines will be kept separately.":"Edit one command from this chain");
+    steps.forEach((value,i)=>{
+      const row=document.createElement("div");
+      row.append(document.createTextNode((i+1)+" · "+value+" "));
+      evidenceAction(row,"Use step "+(i+1),()=>{
+        const rest=steps.filter((_,index)=>index!==i);
+        const saved=clearedJobs.get(mailOwner)||[];
+        if(lines && mailOwner) {
+          const drafts=rest.map(command=>({command,args:[],folder:by("jobFolder").value,choices:new Map()}));
+          clearedJobs.set(mailOwner,[...drafts,...saved]);
+        }
+        by("jobRemainder").hidden=false;
+        by("jobRemainder").querySelector("pre").textContent=rest.join("\n");
+        by("jobCopyRest").textContent="Copy remainder";
+        editCommand(value);
+        programField.focus();
+      });
+      stepsPanel.append(row);
+    });
+  }
+  for(const input of [programField,longText]) input.addEventListener("paste",event=>{
+    const text=event.clipboardData?.getData("text/plain");
+    if(!text || !/[\r\n]/.test(text)) return;
+    const lines=text.split(/\r\n?|\n/).map(x=>x.trim()).filter(Boolean);
+    if(lines.length<2) return;
+    event.preventDefault();
+    offerSteps(lines,true);
+    stepsPanel.querySelector("button")?.focus();
+  });
+  function reviewJobPairs() {
+    const panel=by("jobPairReview"), args=jobArguments();
+    panel.replaceChildren();
+    for(const {flag,items,signature} of jobSplitPlan(args,[]).conflicts) {
+      const row=document.createElement("div");
+      row.append(flag+" appears "+items.length+" times. ");
+      items.forEach((item,i)=>evidenceAction(row,"Keep "+flag+" "+(item.value ?? "#"+(i+1)),()=>{
+        const plan=jobSplitPlan(args,[],new Map([[signature,String(i)]]));
+        loadJobValues({...jobValues(),args:plan.words.map(w=>w.token)});
+        rememberJob();
+      }));
+      evidenceAction(row,"Keep all "+flag,()=>row.remove());
+      panel.append(row);
+    }
+    panel.hidden=!panel.childElementCount;
+  }
   longText.oninput=()=>editCommand(longText.value.replace(/[\r\n]+/g," "));
   click("jobCopyRest",async()=>{
     const text=by("jobRemainder").querySelector("pre").textContent;
@@ -2400,6 +2568,8 @@ function conversationActions(by,post,mailStore) {
     by("jobLongHeading").textContent=(split?.command || program || "Program")+" · "+(folder || "workspace root");
     const repair=by("jobRepair");
     repair.replaceChildren();
+    offerSteps(chooseProgram?commandSteps(program):[]);
+    reviewJobPairs();
     if (!chooseProgram) return;
     const {quote,position,operator,offset}=jobSyntaxIssue(program);
     const input=by("jobLongEdit").open ? longText : programField;
@@ -2428,8 +2598,10 @@ function conversationActions(by,post,mailStore) {
     panel.replaceChildren();
     preview.textContent="";
     by("jobOriginal").hidden=!split || undoSplit || literalJob;
+    by("jobSplit").disabled=false;
     if(!split || undoSplit) return;
     const render=()=>{
+      by("jobSplit").disabled=[...panel.querySelectorAll("select")].some(select=>!select.value);
       const plan=jobSplitPlan(split.args,jobArguments(),splitChoices());
       const literal=formatJobCommand({command:by("jobCommand").value,args:[]});
       const heading="Program · "+split.command+" · "+plan.words.length+(plan.words.length===1?" argument":" arguments");
@@ -2441,7 +2613,7 @@ function conversationActions(by,post,mailStore) {
         plan.words.map(({token,source},i)=>(i+1)+" · "+names[source]+" · "+JSON.stringify(token)).join("\n");
     };
     const plan=jobSplitPlan(split.args,jobArguments(),choices);
-    for(const {flag,items,signature,choice,options} of plan.conflicts) {
+    for(const {flag,items,signature,choice,options,reconsider} of plan.conflicts) {
       const row=document.createElement("label"), pick=document.createElement("select");
       row.textContent=flag+" · "+items.map(x=>{
         const position=x.index+1, previous=plan.original[x.index-1]?.token;
@@ -2452,7 +2624,12 @@ function conversationActions(by,post,mailStore) {
       if(items.every(x=>x.value===undefined)) row.append("Keep both preserves repetition. ");
       pick.dataset.signature=signature;
       for(const [key,label] of options) pick.add(new Option(label,key));
-      pick.value=choice;
+      if(reconsider) {
+        const prompt=new Option("Values changed · Choose again","");
+        prompt.disabled=true;
+        pick.add(prompt,0);
+      }
+      pick.value=reconsider?"":choice;
       pick.onchange=()=>{render();rememberJob();};
       row.append(pick);panel.append(row);
     }
@@ -2663,13 +2840,16 @@ function conversationActions(by,post,mailStore) {
   }
   function clearComparison() {
     compareTicket=undefined;
+    by("failedRunHeading").hidden=true;
+    by("jobUnique").checked=false;
+    logPosition=-1;
     by("jobPassingLog").open=false;
     by("jobPassingLog").hidden=by("jobComparison").hidden=true;
     by("jobCurrentFiles").replaceChildren();
     by("jobBothFind").value=by("jobPassingOutput").textContent=by("jobDetails").textContent="";
   }
   function drawEvidence(m) {
-    by("jobEvidence").textContent=m.error || [m.status,m.commit && "Tested commit · "+m.commit,
+    by("jobEvidence").textContent=m.error || [m.status,m.snapshotStatus,m.commit && "Tested commit · "+m.commit,
       m.currentCommit!==m.commit && m.currentCommit && "Current commit · "+m.currentCommit].filter(Boolean).join("\n");
     const files=by("jobCurrentFiles");
     files.replaceChildren();
@@ -2699,8 +2879,10 @@ function conversationActions(by,post,mailStore) {
     for (const name of (m.changes || []).slice(m.paths?.length||0)) evidenceNode(files,"div",name);
   }
   let logPosition=-1;
-  function searchJobLogs(step=0) {
+  function searchJobLogs(step=0,keep=false) {
     const query=by("jobBothFind").value;
+    const unique=by("jobUnique").checked;
+    const shared=unique && new Set(by("jobPassingOutput").textContent.split(/\r?\n/).map(line=>line.trim()));
     const matches=[],counts=[];
     for(const id of ["jobPassingOutput","jobOutput"]) {
       const node=by(id),text=node.textContent;
@@ -2710,6 +2892,11 @@ function conversationActions(by,post,mailStore) {
       if(query) {
         const pattern=new RegExp(query.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,"\\$&"),"gi");
         for (const hit of text.matchAll(pattern)) {
+          if(unique) {
+            if(id==="jobPassingOutput") break;
+            const end=text.indexOf("\n",hit.index);
+            if(shared.has(text.slice(text.lastIndexOf("\n",hit.index-1)+1,end<0?undefined:end).trim())) continue;
+          }
           if(matches.length-start>=1000) break;
           node.append(text.slice(pos,hit.index));
           matches.push(evidenceNode(node,"mark",hit[0]));
@@ -2720,10 +2907,12 @@ function conversationActions(by,post,mailStore) {
       counts.push(matches.length-start);
     }
     by("jobPreviousHit").disabled=by("jobNextHit").disabled=!matches.length;
-    logPosition=step && matches.length ? (logPosition+step+matches.length)%matches.length : -1;
+    logPosition=keep && logPosition<matches.length ? logPosition :
+      step && matches.length ? ((logPosition<0 && step<0 ? 0 : logPosition)+step+matches.length)%matches.length :
+        unique && matches.length ? 0 : -1;
     const count=n=>n===1000?"1,000+":String(n);
     by("jobLogMatches").textContent=query?"Pass "+count(counts[0])+" · Failure "+count(counts[1])+
-      (logPosition<0?"":" · Match "+(logPosition+1)+" of "+matches.length):"";
+      (logPosition<0?"":" · Match "+(logPosition+1)+" of "+matches.length+(logPosition<counts[0]?" · Passing run":" · Failed run")):"";
     if(logPosition<0) return;
     if(logPosition<counts[0]) by("jobPassingLog").open=true;
     const selected=matches[logPosition];
@@ -2731,6 +2920,7 @@ function conversationActions(by,post,mailStore) {
     selected.scrollIntoView({block:"center"});
   }
   by("jobBothFind").oninput=()=>searchJobLogs();
+  by("jobUnique").onchange=()=>searchJobLogs();
   click("jobPreviousHit",()=>searchJobLogs(-1));
   click("jobNextHit",()=>searchJobLogs(1));
   function drawRunComparison(m) {
@@ -2744,6 +2934,29 @@ function conversationActions(by,post,mailStore) {
     }
     delta.replaceChildren();
     const line=value=>evidenceNode(delta,"div",value);
+    const describe=(title,run)=>{
+      const duration=Date.parse(run.end)-Date.parse(run.start);
+      return title+" · "+(run.id?.slice(0,8)||"Unknown run")+" · "+
+        (Number.isFinite(duration)&&duration>=0 ? (duration/1000).toFixed(1)+" s" : "Duration unavailable");
+    };
+    by("jobPassingLog").querySelector("summary").textContent=describe("Passed",info.passed)+" · Open passing run output";
+    by("failedRunHeading").textContent=describe("Failed",info.failed);
+    by("failedRunHeading").hidden=false;
+    const previous=info.passed.snapshot, current=info.failed.snapshot;
+    if(previous && current && !previous.reason && !current.reason && previous.name===current.name) {
+      const view=evidenceNode(delta,"details","");
+      evidenceNode(view,"summary","Compare launch text · "+previous.name+(previous.text===current.text?" · Unchanged":" · Changed"));
+      const pair=evidenceNode(view,"div","");
+      pair.className="tree-pair";
+      for(const [label,file] of [["Passed",previous],["Failed",current]]) {
+        const col=evidenceNode(pair,"div","");
+        evidenceNode(col,"strong",label+" at launch");
+        evidenceNode(col,"pre",file.text || "(empty)");
+      }
+    } else {
+      const saved=file=>file?.reason || file?.name || "No snapshot";
+      line("Launch text unavailable · Pass — "+saved(previous)+" · Failure — "+saved(current));
+    }
     line(info.changed.length ? "Different paths · "+info.changed.join(", ") : "No path differences recorded");
     for (const [label,run] of [["Passed",info.passed],["Failed",info.failed]]) {
       line(label+" · "+(run.diagnostic?.slice(0,500) || "No differing diagnostic"));
@@ -2762,7 +2975,7 @@ function conversationActions(by,post,mailStore) {
     }
     line([info.sameCommand && "Same command and folder",info.sameCommit && "Same commit",info.partial && "Partial logs · Earlier output may be missing"].filter(Boolean).join(" · "));
     by("jobDetails").textContent=m.comparison;
-    searchJobLogs();
+    searchJobLogs(0,true);
   }
   function requestEvidence(compare) {
     if (!selectedJob) return;
@@ -2852,7 +3065,7 @@ function conversationActions(by,post,mailStore) {
     if (by("jobMonitorEvidence")) click("jobMonitorEvidence",()=>openJobs(by("jobMonitorSelect").value));
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",()=>{
-    if(!by("jobInspectEvidence").hidden) requestEvidence(false);
+    if(!by("jobInspectEvidence").hidden) requestEvidence(!by("jobComparison").hidden);
     requestJobs();
   });
   by("jobList").onchange=()=>{
@@ -2865,7 +3078,7 @@ function conversationActions(by,post,mailStore) {
     clearTimeout(jobTimer);
     jobControls(true); say("jobsDialog","Waiting for command review…");
     launchTicket=++jobTicket;
-    post("jobStart",{ticket:launchTicket,command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
+    post("jobStart",{ticket:launchTicket,snapshotPath:by("jobSnapshot").value.trim().replaceAll("\\","/"),command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
   const mailToggle=by("newMail"), inboxFirst=mailToggle.hidden===false;
@@ -3041,9 +3254,33 @@ function conversationActions(by,post,mailStore) {
     const opening=by("mailCompose").hidden;
     showMailComposer(opening);
     if (opening) (mailRecipient ? by("mailText") : by("recipient")).focus();
-    else mailToggle.focus();
+    else {mailToggle.focus();requestMail("inbox");}
   };
+  let mailTransfer, inboxTimer;
+  function showTransfer() {
+    const panel=by("mailTransfer"), copy=mailTransfer;
+    if(!panel) return;
+    panel.replaceChildren();
+    panel.hidden=!copy || copy.owner!==mailOwner || copy.key!==mailRecipient || !mailDrafts.has(copy.key);
+    if(panel.hidden) return;
+    panel.append((copy.moved?"Reply changed from ":"Copied from ")+(mailLabels.get(recipientOf(copy.from)) || "previous draft")+" ");
+    evidenceAction(panel,copy.moved?"Return to previous quote":"Open original",()=>{
+      rememberMailDraft();
+      if(copy.moved && !mailDrafts.has(copy.from)) {
+        const text=by("mailText").value;
+        by("mailText").value="";
+        addressMail(copy.from);by("mailText").value=text;rememberMailDraft();
+      } else addressMail(copy.from);
+      mailTransfer=undefined;
+      mailControls();by("mailText").focus();
+    });
+    if(!copy.moved && copy.text===by("mailText").value) evidenceAction(panel,"Undo copy",()=>{
+      by("mailText").value="";rememberMailDraft();
+      mailTransfer=undefined;addressMail(copy.from);mailControls();by("mailText").focus();
+    });
+  }
   function mailControls() {
+    showTransfer();
     by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
     by("refreshMail").setAttribute("aria-busy",String(pendingMail?.type==="inbox"));
     const text=by("mailText").value, bytes=mailBytes(text), to=recipientOf(mailRecipient);
@@ -3066,10 +3303,13 @@ function conversationActions(by,post,mailStore) {
     related.hidden=!newer.length;
     if(related.dataset.key!==mailRecipient) related.open=false;
     related.dataset.key=mailRecipient;
-    related.querySelector("summary").textContent=newer.length+" newer from this sender";
-    related.querySelector("div").replaceChildren(...newer.map(note=>{
+    related.querySelector("summary").textContent=newer.length+" newer from this sender"+
+      (newer.length?" · Latest · "+newer[0].text.slice(0,100):"");
+    related.querySelector("div").replaceChildren(...newer.map((note,index)=>{
       const p=document.createElement("p");
-      p.textContent=note.text;
+      const stamp=new Date(note.sentAt);
+      p.textContent=(index?"Earlier":"Latest")+" · "+(newer.length-index)+" of "+newer.length+" · "+
+        (Number.isFinite(stamp.getTime())?stamp.toLocaleTimeString()+" · ":"")+note.text;
       if(note.id) {
         const replace=document.createElement("button");
         replace.type="button";
@@ -3077,6 +3317,7 @@ function conversationActions(by,post,mailStore) {
         replace.onclick=()=>{
           const key=replyKey(note.from,note.id), text=by("mailText").value;
           const destination=mailDrafts.has(key) ? separateMailKey(key) : key;
+          mailTransfer={owner:mailOwner,from:mailRecipient,key:destination,moved:true};
           by("mailText").value="";
           addressMail(destination);
           by("mailText").value=text;
@@ -3191,6 +3432,7 @@ function conversationActions(by,post,mailStore) {
         if (owner) mailStore.save(owner,from,"");
         by("mailText").value="";
       }
+      mailTransfer=recipientOf(from)?{owner:mailOwner,key,from,text}:undefined;
       addressMail(key);by("mailText").value=text;by("mailText").oninput();by("mailText").focus();
     };
     switchMail.showModal();
@@ -3389,8 +3631,14 @@ function conversationActions(by,post,mailStore) {
     if (!pendingMail && !by("mailText").value) addressMail("");
     showMailComposer(false);
     by("mailDialog").showModal();
+    clearInterval(inboxTimer);
+    inboxTimer=setInterval(()=>{
+      if(!by("mailDialog").open || by("mailCompose").hidden || pendingMail || switchMail.open || !mailOwner) return;
+      post("inbox",{conversationKey:actionConversationKey,ticket:"watch-"+ ++mailTicket});
+    },2500);
     requestMail("inbox");
   });
+  by("mailDialog").addEventListener("close",()=>clearInterval(inboxTimer));
   click("refreshMail",()=>requestMail("inbox"));
   click("olderMail",()=>requestMail("inbox",{before:mailCursor}));
   click("sendMail",()=>{
@@ -3409,6 +3657,7 @@ function conversationActions(by,post,mailStore) {
         by("jobRemainder").hidden=true;
         by("jobRemainder").querySelector("pre").textContent="";
       }
+      if(mailOwner!==m.draftKey) {mailTransfer=undefined;mailTicket++;}
       mailOwner=m.draftKey;
       jobWorkspaceKey=m.hasWorkspace ? m.workspaceKey : undefined;
     } else if (m.type==="deletedChatDraft") {
@@ -3440,6 +3689,7 @@ function conversationActions(by,post,mailStore) {
       by("jobCommand").value="";
       by("jobFolder").value="";
       jobWorkspace=undefined;
+      by("jobSnapshot").value="";
       hasJobSession=false;
       argRows.replaceChildren();
       numberArguments();
@@ -3505,7 +3755,7 @@ function conversationActions(by,post,mailStore) {
       by("jobInspectEvidence").hidden=!["succeeded","failed"].includes(selectedJob?.state);
       by("jobCompare").hidden=selectedJob?.state!=="failed";
       if (newResult && selectedJob?.commit && !by("jobInspectEvidence").hidden) by("jobInspectEvidence").click();
-      if (m.ticket===launchTicket) {editingJob=undefined;clearedJobs.delete(mailOwner);by("jobRecovery").hidden=true;}
+      if (m.ticket===launchTicket) {by("jobSnapshot").value="";editingJob=undefined;clearedJobs.delete(mailOwner);by("jobRecovery").hidden=true;}
       by("jobState").textContent=selectedJob?.state || "";
       if (desktopJobs && selectedJob) {
         by("jobResultCommand").textContent=formatJobCommand(selectedJob);
@@ -3526,6 +3776,11 @@ function conversationActions(by,post,mailStore) {
         reuseId=undefined;
       }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
+    } else if (m.type==="inbox" && m.ticket==="watch-"+mailTicket && by("mailDialog").open && !pendingMail) {
+      if(m.messages?.some(note=>!mailMessages.some(old=>old.id===note.id))) {
+        const unseen=m.messages.filter(note=>!mailMessages.some(old=>old.id===note.id));
+        renderMail({...m,messages:[...unseen,...mailMessages],before:mailCursor});
+      }
     } else if (m.type==="inbox" && pendingMail && m.ticket===pendingMail.ticket) {
       if (m.sent && !pendingMail.delivered) clearDeliveredDraft(mailOwner,pendingMail.to,pendingMail.text);
       pendingMail=undefined;

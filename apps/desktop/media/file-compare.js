@@ -97,11 +97,20 @@ function classifyChanges(rows,differences,added,removed) {
       delete row.paired;
       if (row.partner===undefined) (row.kind==="remove"?old:fresh).push(i);
     }
-    if (old.length!==1 || fresh.length!==1) continue;
-    const [a]=old,[b]=fresh;
-    rows[a].paired=b;
-    rows[b].paired=a;
-    replacements++;
+    if (!old.length || old.length!==fresh.length) continue;
+    // Multiple replacements require a stable key in the same order. Keep
+    // raw rows and line anchors intact, including repeated or reordered keys.
+    if (old.length>1) {
+      const key=i=>rows[i].text.match(/^\s*([^,;:\t=|\r\n]+?)[ \t]*[,;:\t=|]/)?.[1].trim();
+      const names=old.map(key);
+      if (new Set(names).size!==names.length || !names.every((name,i)=>name && name===key(fresh[i]))) continue;
+    }
+    old.forEach((a,i)=>{
+      const b=fresh[i];
+      rows[a].paired=b;
+      rows[b].paired=a;
+      replacements++;
+    });
   }
   return {moves,replacements,insertions:added-moves-replacements,deletions:removed-moves-replacements};
 }
@@ -252,7 +261,7 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
   const ignoreEndings=by("fileCompareIgnoreEndings"), ignoreTrailing=by("fileCompareIgnoreTrailing");
   const nearest=by("fileCompareNearest"), ignoreFinal=by("fileCompareIgnoreFinal");
   const collapse=by("fileCompareCollapse");
-  collapse.onchange=()=>showPage(page);
+  collapse.onchange=()=>{showPage(page);centerMatch();};
   const fold=by("fileCompareFold"), format=by("fileCompareFormatting");
   let folded=false,atEdit=false;
   fold.onclick=()=>{
@@ -291,7 +300,8 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
   function centerMatch() {
     if (!dialog.open) return;
     if (compact.matches && ranges.open && !ranges.contains(document.activeElement)) ranges.open=false;
-    diff.querySelector("mark[aria-current]")?.scrollIntoView({block:"center",inline:"nearest"});
+    const target=atEdit ? diff.querySelector("[data-active]") : diff.querySelector("mark[aria-current]");
+    target?.scrollIntoView({block:"center",inline:"nearest"});
   }
   compact.addEventListener("change",centerMatch);
   new ResizeObserver(()=>{ if (!ranges.open) centerMatch(); }).observe(diff);
@@ -466,7 +476,11 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       const current=view.matches[match];
       by("fileCompareChange").textContent="Unchanged · Before "+context.before+" / After "+context.after;
       if (view.differences.length) {
-        const closest=view.differences.reduce((x,y)=>Math.abs(y-current)<Math.abs(x-current)?y:x);
+        const distance=index=>{
+          const row=view.rows[index];
+          return row.before!==undefined ? Math.abs(row.before-context.before) : Math.abs(row.after-context.after);
+        };
+        const closest=view.differences.reduce((x,y)=>distance(y)<distance(x)?y:x);
         nearest.hidden=false;
         const edit=view.rows[closest];
         nearest.textContent="Nearest edit · "+(edit.before?"Before "+edit.before:"After "+edit.after)+(closest<current?" above":" below");
@@ -485,7 +499,10 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     if (/^[ \t]+$/.test(query.value)) by("fileCompareMatches").prepend(whitespaceDescription(query.value)+" · ");
     if (view.breakdown) by("fileCompareMatches").append(view.breakdown);
     broaden.hidden=!previousRanges && (!applied.some(Boolean) || !query.value || !!view.matches.length);
-    broaden.textContent=previousRanges ? "Return to ranges" : "Search whole files";
+    if (previousRanges) {
+      const [left,right]=previousRanges.applied.map(r=>r ? r.startLine+"–"+r.endLine : "whole file");
+      broaden.textContent="Return to "+(left===right?left:"Before "+left+" / After "+right);
+    } else broaden.textContent="Search whole files";
   }
   function showRow(index,focus=false) {
     showPage(Math.floor(index/pageSize));
@@ -529,7 +546,9 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     fold.hidden=!view.rows.some(row=>row.paired!==undefined && row.text.length<=4096 &&
       compactReplacement(row.text,view.rows[row.paired].text));
   }
+  const recovery=document.createElement("span");
   sensitive.onchange=word.onchange=scope.onchange=query.oninput=()=>{
+    recovery.remove();
     atEdit=false;
     occurrence=0;lastSearchPosition=undefined;
     if (!snapshot) return;
@@ -786,9 +805,29 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       if (revisions?.some((v,i)=>v!==result.revisions[i])) status.textContent+=" Updated from disk.";
       difference=Math.max(0,view.differences.findLastIndex(i=>i<=restored.index));
       showRow(restored.index);
-      if (restored.missing) status.textContent+=view.matches.length ?
-        " Previous match moved or disappeared. Showing the nearest match." : " Previous match no longer found.";
-      else if (saved.offset!==undefined) {
+      const side=saved.hit?.side, opposite=side==="before"?"after":"before";
+      const otherScope=opposite==="before"?"remove":"add";
+      const followIndex=swapped && side && (scope.value==="add" || scope.value==="remove") && scope.value!==otherScope ?
+        view.rows.findIndex(row=>row[opposite]===saved.hit.line && row.kind===otherScope && row.text===saved.hit.text) : -1;
+      if (followIndex>=0) {
+        const follow=document.createElement("button");
+        follow.type="button";
+        follow.textContent="Follow in "+(otherScope==="add"?"Added":"Removed")+" · "+saved.hit.line;
+        follow.onclick=()=>{
+          scope.value=otherScope;
+          scope.onchange();
+          match=Math.max(0,view.matches.indexOf(followIndex));
+          occurrence=Math.max(0,comparisonHits(saved.hit.text,query.value,options()).indexOf(saved.column));
+          showMatch(0);
+          scope.focus();
+        };
+        recovery.replaceChildren(" Previous match switched sides. ",follow);
+        status.append(recovery);
+      } else if (restored.missing) {
+        recovery.textContent=view.matches.length ?
+          " Previous match moved or disappeared. Showing the nearest match." : " Previous match no longer found.";
+        status.append(recovery);
+      } else if (saved.offset!==undefined) {
         const node=diff.children[restored.index%pageSize];
         diff.scrollTop+=node.getBoundingClientRect().top-diff.getBoundingClientRect().top-saved.offset;
       }

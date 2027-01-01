@@ -89,27 +89,51 @@ function modelPicker(by, post, onSelect, desktop) {
       render();
     });
     const priced=models.filter(m=>sampleEstimate(m).group===0);
-    if(!priced.length) tools.append(" No cost ranking available. No verified fit has known rates.");
-    if(priced.length<2) return;
+    if(!priced.length) {
+      const only=models.length===1 && models[0], reason=only && sampleEstimate(only);
+      tools.append(" No cost ranking available. "+(only ? (only.displayName || only.id)+" · "+reason.note :
+        models.length && models.every(m=>sampleEstimate(m).group===3) ? "No model meets both sample limits." : "No verified fit has known rates."));
+      if(only && inputLimit(only)!==null && sample.input>inputLimit(only))
+        button("Try "+inputLimit(only).toLocaleString()+" input tokens",()=>{
+          previousSample=sample;
+          by("sampleInput").value=String(inputLimit(only));
+          render();
+        });
+    }
     const first=by("sampleFirst"), second=by("sampleSecond"), count=by("sampleCount");
-    const estimate=id=>sampleEstimate(priced.find(m=>m.id===id));
+    const prior=[first.value,second.value];
+    const comparing=prior.every(id=>id && catalog.some(m=>m.id===id));
+    if(priced.length<2 && !comparing) return;
+    const pair=comparing?prior:priced.slice(0,2).map(m=>m.id);
+    // Compare the chosen identities even when a filter removes a row from the list.
+    const options=catalog.filter(m=>priced.includes(m) || pair.includes(m.id));
     const refresh=()=>{
-      const a=estimate(first.value), b=estimate(second.value), n=count.valueAsNumber;
+      const [left,right]=[first,second].map(f=>options.find(m=>m.id===f.value));
+      const [a,b]=[left,right].map(sampleEstimate), n=count.valueAsNumber;
       const currency=a.currency || b.currency;
       const fmt=x=>(currency || "Free")+" "+x.toLocaleString(undefined,{maximumSignificantDigits:6});
       const delta=b.amount-a.amount;
-      by("sampleDifference").textContent=first.value===second.value ? "Choose two different models." :
+      const name=m=>m.displayName || m.id;
+      const details=[left,right].map(m=>name(m)+" · "+sampleEstimate(m).note).join(" / ");
+      by("sampleDifference").textContent= a.group || b.group ? details+" · Comparison paused." :
         a.currency && b.currency && a.currency!==b.currency ? "Choose two models in one currency. No conversion applied." :
         !count.value || !count.validity.valid ? "Enter 1 to 1,000,000 whole requests." :
-        fmt(a.amount)+" vs "+fmt(b.amount)+" · second costs "+fmt(Math.abs(delta))+(delta<0?" less":" more")+
-        " per request · "+fmt(Math.abs(delta)*n)+" difference for "+n.toLocaleString()+" identical requests. Standard input and output rates, no cache charges.";
+        !sample.input && !sample.output ? "No tokens · No estimated charges." :
+        details+" per request · "+n.toLocaleString()+" requests · "+name(left)+" "+fmt(a.amount*n)+" · "+name(right)+" "+fmt(b.amount*n)+
+        (delta===0?" · Equal cost.":" · second costs "+fmt(Math.abs(delta))+(delta<0?" less":" more")+
+        " per request · "+fmt(Math.abs(delta)*n)+" difference.")+" Standard rates without cache charges.";
     };
     for(const [index,field] of [first,second].entries()) {
-      const current=field.value;
-      field.replaceChildren(...priced.map(m=>new Option(m.displayName || m.id,m.id)));
-      field.value=priced.some(m=>m.id===current) ? current : priced[index].id;
-      field.onchange=refresh;
+      field.replaceChildren(...options.map(m=>new Option(m.displayName || m.id,m.id)));
+      field.value=pair[index];
+      field.onchange=()=>{
+        const other=index?first:second;
+        if(other.value===field.value) other.value=pair[index];
+        pair.splice(0,2,first.value,second.value);
+        refresh();
+      };
     }
+    by("sampleSwap").onclick=()=>{first.value=second.value;first.onchange();};
     count.oninput=refresh;
     refresh();
     by("sampleCompare").hidden=false;
@@ -679,7 +703,7 @@ function modelPicker(by, post, onSelect, desktop) {
       }
     }
     empty.textContent = showSample && matches.length && !matches.some(fitsSample) ?
-      "No verified fit among "+matches.length+" models for this sample." : invalidLimit ? "Check the token minimum above." : limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
+      "No verified fit among "+matches.length+(matches.length===1?" model":" models")+" for this sample." : invalidLimit ? "Check the token minimum above." : limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       replyOnly && validReply ? "No model fits the estimated reply." :
       fitsOnly ? "No model has a known limit that fits this draft." :
@@ -754,6 +778,7 @@ function modelPicker(by, post, onSelect, desktop) {
   if (desktop && by("sampleInput")) {
     by("modelSample").ontoggle=updateSample;
     by("resetSample").onclick=()=>{
+      by("sampleFirst").replaceChildren();by("sampleSecond").replaceChildren();
       by("sampleInput").value=by("sampleOutput").value="";
       previousSample=sample=undefined;
       resumeSampleSort=sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();

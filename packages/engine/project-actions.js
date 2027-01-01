@@ -12,7 +12,7 @@ export async function workspaceCheckSources(workspace,{preview=false,guide="",li
       throw Error("Choose a Markdown, text or reStructuredText file inside the workspace.");
     documents.add(guide);
   }
-  const sources=[], matches=[];
+  const sources=[], matches=[], headings={};
   for(const name of documents) {
     const source={name,count:0};
     sources.push(source);
@@ -24,8 +24,15 @@ export async function workspaceCheckSources(workspace,{preview=false,guide="",li
     } catch {source.status="Unchecked · missing, protected or over 256 KiB";continue;}
     const group=[], seen=new Set();
     if(guide===name && line) {
-      if(!Number.isSafeInteger(line) || !lines[line-1]?.trim() || lines[line-1].length>500)
-        throw Error("Choose an existing, non-empty line up to 500 characters.");
+      if(!Number.isSafeInteger(line) || !lines[line-1]?.trim() || lines[line-1].length>500) {
+        let nearest;
+        for(const [i,text] of lines.entries()) {
+          if(text.trim() && text.length<=500 && (!nearest || Math.abs(i+1-line)<Math.abs(nearest-line))) nearest=i+1;
+        }
+        const error=Error(name+" · "+(lines.length-Number(lines.at(-1)===""))+" lines. Choose a non-empty line up to 500 characters.");
+        error.nearest=nearest;
+        throw error;
+      }
       group.push({kind:"selection",name,startLine:line,endLine:line,text:lines[line-1]});
       seen.add(lines[line-1]);
     }
@@ -36,13 +43,22 @@ export async function workspaceCheckSources(workspace,{preview=false,guide="",li
       seen.add(text);
       group.push({kind:"selection",name,startLine:index+1,endLine:index+1,text});
     }
+    if(preview && group.length && /\.(md|markdown)$/i.test(name)) {
+      let heading="";
+      const wanted=new Set(group.map(x=>x.startLine));
+      for(const [i,text] of lines.entries()) {
+        const title=/^#{1,6}\s+(.+)/.exec(text);
+        if(title) heading=title[1].slice(0,100);
+        if(heading && wanted.has(i+1)) headings[name+":"+(i+1)]=heading;
+      }
+    }
     source.count=group.length;
     if(name===guide) matches.unshift(group);
     else matches.push(group);
   }
   const excerpts=[];
   for(let i=0;i<64;i++) for(const group of matches) if(group[i]) excerpts.push(group[i]);
-  return preview ? {excerpts,sources} : excerpts.slice(0,8);
+  return preview ? {excerpts,sources,headings} : excerpts.slice(0,8);
 }
 
 export async function projectActions({workspace}) {

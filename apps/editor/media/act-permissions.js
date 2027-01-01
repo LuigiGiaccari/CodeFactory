@@ -49,7 +49,23 @@ function actPermissionControls(by, post) {
     };
   }
   const restore=review && document.createElement("button");
-  let savedGroup, expires, reopenUndo=false, reversing=false;
+  let savedGroup, expires, reopenUndo=false, reversing=false, undoOwner;
+  const recentPermissions=new Map();
+  const chatName=()=>[by("activeProjectName")?.textContent || by("location")?.textContent,
+    by("sessions")?.selectedOptions?.[0]?.textContent || "New chat"].filter(Boolean).join(" / ");
+  function returnToChat() {
+    const saved=recentPermissions.get(undoOwner);
+    if(!quickUndo || !saved || saved.until<=Date.now() || dialog.open || !settings?.current) return;
+    if(categories.some(([key])=>settings.current[key]!==saved.after[key])) {
+      recentPermissions.delete(undoOwner);
+      return;
+    }
+    savedGroup={...saved,key:conversationKey};
+    restore.textContent=quickUndo.textContent=saved.label;
+    quickUndo.hidden=false;
+    clearTimeout(expires);
+    expires=setTimeout(invalidateUndo,saved.until-Date.now());
+  }
   const quickUndo=review && document.createElement("button");
   function invalidateUndo() {
     clearTimeout(expires);
@@ -145,6 +161,11 @@ function actPermissionControls(by, post) {
       const asks=categories.filter(([key])=>!proposed[key]).map(([, ,name])=>name);
       heading.textContent=label+" · "+(!asks.length?"Full Automatic":asks.length===categories.length?"Ask every time":"Ask for "+asks.join(", "));
       group.append(heading);
+      if(id==="conversation") {
+        const name=document.createElement("small");
+        name.textContent=chatName();
+        group.append(name);
+      }
       let count=0;
       for (const [key,input] of categories) {
         const row=document.createElement("div");
@@ -154,7 +175,7 @@ function actPermissionControls(by, post) {
           const base=id==="defaults"?settings.current:settings.defaults;
           if(edits.has(other) && edits.get(other)[key]!==base[key]) {
             row.className="permission-unchanged";
-            row.textContent=by(input.id+"Label").textContent+" · Unchanged";
+            row.textContent=by(input.id+"Label").textContent+" · Unchanged · "+(original[key]?"Auto":"Ask");
             group.append(row);
           }
           continue;
@@ -360,7 +381,12 @@ function actPermissionControls(by, post) {
       if (message.type !== "running") settings = undefined;
     }
     if (message.type === "running" && dialog.open) {if (leave?.open) leave.close();dialog.close();}
-    if (message.type === "ready") settings = message.actPermissions;
+    if(message.type==="location") undoOwner=message.draftKey;
+    if(message.type==="deletedChatDraft") recentPermissions.delete(message.draftKey);
+    if (message.type === "ready") {
+      settings = message.actPermissions;
+      returnToChat();
+    }
     if (message.type === "actPermissions" && message.conversationKey === conversationKey) {
       settings = message;
       if (dialog.open && pending && message.ticket === pending.ticket) {
@@ -377,6 +403,11 @@ function actPermissionControls(by, post) {
               categories.every(([key])=>!previous[key]) ? "Ask every time" :
                 categories.filter(([key])=>previous[key]).map(([,,label])=>label).join(", ")+" automatic";
             restore.textContent=(reversing?"Reapply ":"Undo · restore ")+previousName+" to "+scopeName;
+            if(undoOwner && scope.value==="conversation") {
+              const key=undoOwner, entry={...savedGroup,label:restore.textContent,until:Date.now()+30000};
+              recentPermissions.set(key,entry);
+              setTimeout(()=>{if(recentPermissions.get(key)===entry) recentPermissions.delete(key);},30000);
+            }
             reversing=false;
             expires=setTimeout(invalidateUndo,30000);
             if(edits.size<=1 && scope.value==="conversation") {
@@ -391,7 +422,9 @@ function actPermissionControls(by, post) {
             dialog.removeAttribute("data-review");
             showScope();
             const remaining=categories.filter(([key])=>previous[key]!==edits.get(scope.value)?.[key]).length;
-            status.textContent="Saved for "+scopeName+" · "+receipt+". "+remaining+" pending for "+(scope.value==="conversation"?"this chat":"new chats")+".";
+            status.textContent="Saved for "+scopeName+(savedGroup?.id==="conversation"?" · "+chatName():"")+" · "+receipt+
+              ".\n"+remaining+" pending for "+(scope.value==="conversation"?"this chat":"new chats")+". Review separately before saving.";
+            if(restore && savedGroup?.id==="conversation") restore.textContent+=" · "+chatName();
             if (compare) compare.open=false;
             scope.focus();
           }

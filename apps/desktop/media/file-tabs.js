@@ -13,6 +13,20 @@ function fileExtension(name) {
   return found?.index ? found : undefined;
 }
 
+// Reserve the differing word when both ends of a long filename repeat.
+function distinctiveFilename(name,neighbors) {
+  const extension=fileExtension(name);
+  if (!extension || extension.index<16) return;
+  const stem=name.slice(0,extension.index);
+  const related=neighbors.filter(other=>other!==name && other.endsWith(extension[0]) &&
+    other.startsWith(stem.slice(0,8)));
+  if (!related.length) return;
+  for (const word of stem.split(/[-_\s.]+/)) {
+    if (word && !stem.endsWith(word) && !related.some(other=>other.includes(word)))
+      return word+extension[0];
+  }
+}
+
 function fileGlyph(path) {
   const kind=fileIconKind(path);
   const icon=sidebarGlyph(kind==="file" ? "icon-file" : "icon-file-"+kind);
@@ -116,7 +130,9 @@ function createFileTabs(by,storage,open,comparison) {
       // Ellipsize only the stem. Keep suffixes that distinguish a test or declaration from its source.
       const text=tabLabel(location,list), name=basename(location.path);
       const extension=fileExtension(name);
-      if (extension?.index) {
+      const distinct=name===text && distinctiveFilename(name,list.map(item=>basename(item.path)));
+      if (distinct) { label.textContent="…"+distinct; node.dataset.distinct=label.textContent; }
+      else if (extension?.index) {
         const stem=document.createElement("span"), suffix=document.createElement("span");
         // Keep the shortest unique ending if similar stems compete for space.
         const base=text.slice(0,-extension[0].length);
@@ -163,7 +179,7 @@ function createFileTabs(by,storage,open,comparison) {
     for (const group of previous) group.remove();
     strip.hidden=!nodes.length;
     switcher.replaceChildren(new Option("Files · "+nodes.length,""),...nodes.map((node,index)=>
-      new Option(node.title,String(index))));
+      new Option(node.dataset.distinct ? node.dataset.distinct+" · "+node.title : node.title,String(index))));
     switcher.onchange=()=>{
       if (switcher.value!=="") nodes[Number(switcher.value)].click();
       switcher.value="";

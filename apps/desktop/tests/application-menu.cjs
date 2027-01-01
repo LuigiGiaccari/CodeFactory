@@ -103,7 +103,8 @@ module.exports = async function checkApplicationMenu(app, page) {
     await updatesCategory.waitFor();
   }
   assert.equal(await settings.locator("#desktop-version").innerText(), "v"+require("../package.json").version);
-  assert.match(await settings.locator(".installed-build").textContent(),/^Installed version v/);
+  assert.match(await settings.locator(".installed-build").textContent(),/^Running version v/);
+  await settings.locator("#installLocations").filter({hasText:"Running copy"}).waitFor();
   assert.ok(await settings.getByRole("button",{name:"Check for updates"}).isVisible());
   await page.locator("#closeSettings").click();
   const setUpdate = state => app.evaluate(({BrowserWindow},state) =>

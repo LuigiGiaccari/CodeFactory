@@ -38,7 +38,19 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     if (options.action==="moveSection") return hierarchy().moveSection([{target,session}],options.section);
     try {
       const notice = await api.organizeConversation({...target,...options});
-      if (notice) status.textContent = notice;
+      if (notice) {
+        status.textContent=notice;
+        status.removeAttribute("title");
+        if (options.action==="copy" || options.action==="copyLink" || options.action==="exportLink") {
+          const label=document.createElement("span");
+          label.textContent=" · "+(session.title || "Untitled conversation");
+          label.tabIndex=0;
+          status.title=label.title=notice+label.textContent;
+          const message=document.createElement("span");
+          message.textContent=notice;
+          status.replaceChildren(message,label);
+        }
+      }
     } catch (error) { status.textContent = errorText(error); }
   }
   function controls(session,source="local") {
@@ -246,15 +258,57 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     try { await hierarchy().setReviewed({...target,updatedAt:reviewRevision},session.title,!reviewed); }
     catch (error) { status.textContent=errorText(error); }
   };
-  by("sideShareAction").onclick = () => {
-    close();
-    shareTarget = current;
-    by("sideShareName").textContent = shareTarget.session.title || "Untitled conversation";
-    share.showModal();
-  };
-  for (const [id,action] of [["sideShareCopy","copy"],["sideShareSave","export"],["sideShareFileLink","exportLink"],["sideShareLink","copyLink"]]) {
-    by(id).onclick = () => { share.close(); void organize(shareTarget,{action}); };
+  const inspect=entry=>api.organizeConversation({...entry.target,action:"inspectConversation"});
+  const from=by("sideShareStart"), to=by("sideShareEnd"), range=by("sideShareRange");
+  const shareActions=[["sideShareCopy","copy"],["sideCleanCopy","copy"],["sideShareSave","export"],["sideShareFileLink","exportLink"]];
+  function previewShare() {
+    const {turns}=shareTarget.preview;
+    const start=from.valueAsNumber, end=to.valueAsNumber, invalid=![start,end].every(Number.isSafeInteger) || start<1 || end<start || end>turns.length;
+    const section=by("sideSharePreview");
+    for (const [id] of shareActions) by(id).disabled=invalid;
+    if (invalid) {
+      section.textContent="Choose a range from 1 to "+turns.length+".";
+      return;
+    }
+    const label="Turns "+start+"–"+end+" of "+turns.length;
+    range.querySelector("summary").textContent="Preview and select · "+label;
+    const preview=turns.slice(start-1,Math.min(end,start+11)).map(({prompt,reply},i)=>
+      "Turn "+(start+i)+" · "+prompt+(reply ? "\nReply · "+reply : ""));
+    section.textContent="Excerpts only · Copy and export include full messages.\n"+preview.join("\n\n")+
+      (end-start>=12 ? "\n… "+(end-start-11)+" more selected turns" : "");
   }
+  from.oninput=to.oninput=previewShare;
+  by("sideShareReset").onclick=()=>{from.value=1;to.value=to.max;previewShare();};
+  async function showShare(entry) {
+    shareTarget=entry;
+    by("sideShareName").textContent=entry.session.title || "Untitled conversation";
+    const origin=by("sideShareOrigin");
+    origin.textContent="Checking conversation…";
+    range.hidden=true;
+    range.open=false;
+    for (const [id] of shareActions) by(id).disabled=true;
+    share.showModal();
+    try {
+      const preview=await inspect(entry);
+      if (entry!==shareTarget || !share.open) return;
+      const count=preview.turns.length;
+      origin.textContent=[preview.project,count+" turn"+(count===1 ? "" : "s"),preview.turns[0]?.prompt,entry.target.sessionId.slice(0,8)].filter(Boolean).join(" · ");
+      if (!count) return;
+      entry.preview=preview;
+      from.max=to.max=count;
+      range.hidden=false;
+      by("sideShareReset").click();
+    } catch (error) {if (entry===shareTarget) origin.textContent=errorText(error);}
+  }
+  by("sideShareAction").onclick=()=>{close();void showShare(current);};
+  by("sideShareLink").onclick=()=>{share.close();void organize(shareTarget,{action:"copyLink"});};
+  for (const [id,action] of shareActions) by(id).onclick=()=>{
+    const {revision,turns}=shareTarget.preview;
+    const selected=from.valueAsNumber===1 && to.valueAsNumber===turns.length ? undefined :
+      {from:from.valueAsNumber,to:to.valueAsNumber,revision};
+    share.close();
+    void organize(shareTarget,{action,clean:id==="sideCleanCopy",range:selected});
+  };
   by("sideCopyAction").onclick = event => submenu(event.currentTarget,[
     ["Conversation as Markdown",() => run("copy")],["Title",() => run("copyTitle")],["Conversation ID",() => run("copyId")],["Conversation link",() => run("copyLink")]
   ]);
@@ -273,15 +327,53 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
       ["New section…",() => editName(true)]];
     submenu(event.currentTarget,options);
   };
-  by("sideForkAction").onclick = event => submenu(event.currentTarget,[
+  by("sideForkAction").onclick = async event => {
+    const entry=current;
+    submenu(event.currentTarget,[
     ["From latest message",() => run("forkLatest")],["From an earlier message…",() => run("fork")]
-  ]);
+    ]);
+    const summary=document.createElement("div");
+    summary.className="side-fork-summary";
+    summary.setAttribute("role","status");
+    choices.append(summary);
+    try {
+      const {turns}=await inspect(entry);
+      if (!summary.isConnected || entry!==current) return;
+      if (!turns.length) {summary.textContent="No saved turns.";return;}
+      const turn=document.createElement("select"), text=document.createElement("div");
+      turn.setAttribute("aria-label","Inspect earlier turns");
+      for (let i=turns.length;i>0;i--) turn.add(new Option("Turn "+i+" of "+turns.length,i));
+      turn.onkeydown=event=>{if (event.key==="Escape") turn.blur();};
+      turn.onchange=()=>{
+        const {prompt,reply}=turns[Number(turn.value)-1];
+        text.textContent=prompt+(reply ? "\nReply · "+reply : "");
+      };
+      turn.onchange();
+      summary.append(turn,text);
+      position();
+    } catch (error) {summary.textContent=errorText(error);}
+  };
   const openActions=[by("sideTabAction"),by("sideWindowAction")];
   by("sideOpenAction").onclick = event => submenu(event.currentTarget,openActions.map(button=>
     [button.querySelector("span").textContent,()=>button.click(),undefined,button.getAttribute("aria-keyshortcuts")]));
   for (const [id,action] of [["sideReportAction","report"],["sideWindowAction","openWindow"],
-    ["sideArchiveAction","archivePrompt"],["sideDeleteAction","deletePrompt"]]) by(id).onclick = () => run(action);
+    ["sideArchiveAction","archivePrompt"],["sideDeleteAction","deletePrompt"]]) by(id).onclick = async () => {
+    if (!["archivePrompt","deletePrompt"].includes(action)) return run(action);
+    const entry=current;
+    close();
+    try {
+      const preview=await inspect(entry);
+      if (current!==entry) return;
+      if (!preview.open) {
+        const accepted=await window.confirmSidebarRemoval(preview,entry.session,action==="archivePrompt" ? "archive" : "delete");
+        if (!accepted) return;
+        return organize(entry,{action,removalDecision:accepted,reviewedRevision:preview.revision});
+      }
+      return organize(entry,{action});
+    } catch (error) {entry.status.textContent=errorText(error);}
+  };
   menu.addEventListener("keydown",event => {
+    if (event.target.closest(".side-fork-summary") && event.key!=="Escape") return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const items = [...(root.hidden ? choices : root).querySelectorAll("button:not([hidden])")];
     const index = items.indexOf(document.activeElement);
@@ -312,5 +404,5 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     if (menu.matches(":popover-open")) menu.hidePopover();
     if (share.open) share.close();
   }
-  return {controls,update,triggerFor,reconcile,reset};
+  return {controls,update,triggerFor,reconcile,reset,showShare,organize};
 }

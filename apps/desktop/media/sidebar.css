@@ -1575,6 +1575,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archiveReader[open] #archiveReaderMessages { flex:1; max-height:none }
 #archiveMatchPosition { min-height:1.4em }
 #archiveMatches:has(#archiveSummary:not([hidden])) :is(#archiveFragments,#archiveHits,#archiveBack) { display:none }
+#archiveCopyMatch.side-small { max-width:min(100%,32rem); white-space:normal; overflow-wrap:anywhere; text-align:left }
 #archiveCopyMatch { max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #archiveSplitTerms details { flex:1 1 16rem; min-width:0; overflow-wrap:anywhere }
 #archiveSplitTerms summary { color:var(--accent); cursor:pointer }
@@ -2714,6 +2715,8 @@ body.compact-diff #workspaceSidebar { display:none }
 .attachment-chip[data-paused-capture] .attachment-open::after { content:"Edit paused"; color:var(--accent); font-size:var(--type-meta) }
 #annotationDialog { width:min(80vw,700px); max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
+#annotationFailure { color:var(--secondary); font-size:var(--type-meta) }
+#annotationChoiceDetails { overflow-wrap:anywhere; white-space:pre-line }
 #annotationName { width:min(46ch,65%) }
 #annotationComment { display:block; box-sizing:border-box; width:100%; margin:.35rem 0 }
 .attachment-part-comparison { max-height:9rem; max-width:60vw; overflow:auto }
@@ -2729,7 +2732,7 @@ body.compact-diff #workspaceSidebar { display:none }
 #annotationCrop:has(option[value="fit"]:checked) canvas { max-width:100%; max-height:16vh; margin:auto }
 #annotationForm .annotation-warning { margin:4px 0 }
 #annotationDialog :is(h2,p) { margin:.25rem 0 }
-#annotationDialog #annotationForm { position:sticky; bottom:0; background:var(--field); padding:6px }
+#annotationDialog #annotationForm { position:static; background:var(--field); padding:6px }
 #annotationEditor:not([hidden]) { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); align-items:start; gap:5px 12px }
 #annotationEditor :is(#annotationHelp,label:first-child,#annotationForm) { grid-column:1/-1 }
 #annotationCanvas { grid-column:1; grid-row:3/6; max-height:40vh }
@@ -2910,6 +2913,9 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftDecisions details pre { margin:4px 0; white-space:pre-wrap; font:inherit; max-height:15vh; overflow:auto }
 #draftDecisions summary, #filingReceipt summary { color:var(--accent); cursor:pointer }
 #draftAttachmentComparison mark { color:var(--text); background:color-mix(in srgb,var(--accent) 25%,var(--field)); font-weight:700 }
+#draftsList .draft-paste-results { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:4px 8px }
+#draftsList .draft-paste-results button { color:var(--accent); font-size:var(--type-meta); padding:3px 6px }
+#draftsList .draft-attachments button.draft-pending { font-weight:400; text-align:start; white-space:normal; overflow-wrap:anywhere }
 #draftsList button.draft-pending { grid-column:1/-1; display:block; font-size:var(--type-meta); color:var(--accent) }
 #draftsList li.draft-group-member { border-inline-start:3px solid var(--accent) }
 #mixModeLabel input { width:auto }
@@ -3270,3 +3276,66 @@ body.compact-diff #workspaceSidebar { display:none }
 #sectionRemaining { border-top:1px solid var(--side-edge); padding-top:7px }
 #workspaceJumpDialog .jump-options { display:flex; flex-wrap:wrap; gap:4px 12px }
 #workspaceJumpDialog #jumpOutcome { max-width:40vw }
+
+#sideLineNumbers>span:not(.wrapped-line){display:block}
+#sideLineNumbers [data-picked]:not(.wrapped-line), #sideLineNumbers .wrapped-line[data-picked]::before {color:var(--accent);font-weight:bold;background:var(--side-selected)}
+#sideLineNumbers [data-picked=current]:not(.wrapped-line), #sideLineNumbers .wrapped-line[data-picked=current]::before {box-shadow:inset 3px 0 var(--accent)}
+#sideCsvTable td[data-irregular]{font-style:italic;border:1px dashed currentColor}
+#sideCsvHidden summary{cursor:pointer;color:var(--accent)}
+
+#workspaceJumpList .jump-chat small { white-space:normal; overflow-wrap:anywhere }
+#filterNameClash,#sideNameClash { padding:6px; border-inline-start:3px solid var(--accent); overflow-wrap:anywhere }
+.filter-title-hit { display:none }
+@container conversation-pane (max-width:320px) {
+  #workspaceFilterChats .side-scoped-row button:has(.filter-title-hit) { flex-wrap:wrap }
+  #workspaceFilterChats .filter-title-hit { display:block; font-size:var(--type-meta); flex-basis:100%; overflow-wrap:anywhere; white-space:normal }
+}
+
+#sideShareDialog { width:min(32rem,94vw); max-width:94vw; max-height:90vh; overflow:auto }
+#sideShareDialog small,#sideShareOrigin { color:var(--secondary); overflow-wrap:anywhere; display:block; line-height:1.45 }
+#sideShareRange { margin:8px 0 }
+#sideShareRange input { width:5em }
+#sideSharePreview,.side-fork-summary { max-height:24vh; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; font-size:var(--type-meta) }
+.side-fork-summary { max-width:min(24rem,75vw); padding:6px; border-block-start:1px solid var(--border) }
+#chatRemovalDraft { max-height:23vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+
+.file-text-match mark[data-hit-picked] { text-decoration:underline double; text-underline-offset:2px }
+.file-text-match mark[data-hit-focus] { outline:2px solid var(--accent);outline-offset:2px }
+.file-text-match .file-match-options[hidden] {display:none}
+.file-match-options small {color:var(--accent)}
+@media (max-height:680px) {
+  #annotationDialog { max-height:94vh; padding:8px 12px }
+  #annotationDialog #annotationForm { padding:2px }
+  #annotationDialog #annotationCanvas { max-height:30vh }
+  #annotationDialog #annotationSource > div { max-height:30vh }
+  #annotationComment { min-height:2.4em; height:2.8em }
+  #annotationDialog #annotationHelp { margin-block:0 }
+  #annotationDialog #annotationEditor { gap:3px 8px }
+}
+/* Document controls remain in the reader, even when the file is docked. */
+.document-tools {
+  display:flex; flex:none; position:sticky; top:0; z-index:1; align-items:center;
+  gap:4px 8px; flex-wrap:wrap; padding:4px; background:var(--field); color:var(--secondary);
+  border-bottom:1px solid var(--side-edge); font-size:var(--type-meta)
+}
+.document-tools :is(button,input,select),.document-preview .image-error button {
+  color:var(--text); font:inherit; border:1px solid var(--side-edge); border-radius:4px;
+  padding:4px 6px; background:var(--field); min-width:0; max-width:100%;
+}
+.document-tools button[aria-pressed=true], .document-tools button:hover { color:var(--accent); background:var(--side-selected) }
+.document-preview .image-viewport { display:flex; min-height:0; flex:1; overflow:auto }
+.document-preview .image-viewport img { margin:auto; flex:none; max-width:none; max-height:none; cursor:zoom-in }
+.document-preview .image-error { margin:.5em; padding:.5em; border-inline-start:3px solid var(--accent) }
+#fileReader:has(.document-preview .image-viewport, .document-preview .image-error) button#sideWrapLines { display:none }
+ .document-preview .document-link {
+  display:inline; color:var(--accent); font:inherit; border:0; background:none; padding:0;
+  text-decoration:underline; text-underline-offset:.18em; cursor:pointer;
+}
+.document-preview .document-link:focus-visible { outline:2px solid currentColor }
+.document-preview .document-find:not([hidden]) { display:flex; flex:1 0 100%; align-items:center; gap:4px; flex-wrap:wrap }
+.document-preview .document-tools select { max-width:min(38%,24ch) }
+.document-preview .document-tools .document-quote {
+  flex:1 0 100%; margin:0; max-height:12vh; overflow:auto; white-space:pre-wrap; color:var(--text); user-select:text
+}
+.document-preview [data-reading-match] { background:var(--side-selected); outline:1px solid var(--accent) }
+.document-preview > article { padding-bottom:40vh }

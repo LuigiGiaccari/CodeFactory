@@ -147,6 +147,20 @@ function inferenceFailure(entry) {
     failureSummary:summary || (failure ? "Provider failure. No specific cause was recorded." : "No failure details were recorded for this call.")};
 }
 
+// Only classify sanitized records. Legacy failures without evidence stay unknown.
+export function inferenceCause(call) {
+  if (call.status!=="failed") return;
+  const failure=call.failure;
+  if (failure?.type==="caller_cancelled") return "cancelled";
+  if (failure?.type!=="provider") return "unknown";
+  return failure.httpStatus ? "HTTP "+failure.httpStatus : "provider";
+}
+export function matchesInferenceCause(call,filter) {
+  if (!filter) return true;
+  const cause=inferenceCause(call);
+  return filter==="providers" ? cause==="provider" || cause?.startsWith("HTTP ") : cause===filter;
+}
+
 export function inferenceUsage(entry,index) {
   const usage = normalizedUsage(entry.usage);
   const tokenMix = emptyTokenMix();
