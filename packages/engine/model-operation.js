@@ -1,6 +1,6 @@
 import { completionOptions } from "./classify.js";
 import { excerpt } from "./continuity.js";
-import { parseModelAssignments } from "./model-assignments.js";
+import { parseModelAssignments, quotedDraft } from "./model-assignments.js";
 import { resolveSelection, selectRoute } from "./router.js";
 import { subagentFamilies } from "./subagent-routing.js";
 
@@ -60,9 +60,8 @@ function assignedInDraft(config, draft, id, requestedName) {
     if (parts) forms.add(parts.join("[ \\t./_-]*"));
   }
   if (!forms.size) return false;
-  const quoted = /```[\s\S]*?(?:```|$)|^[ \t]*>[^\n]*|"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`/gm;
   const labels = new Set(names.filter(Boolean).map(normalized));
-  const text = draft.replace(quoted,block => {
+  const text = draft.replace(quotedDraft,block => {
     const label = block.slice(1,-1);
     return label.length <= 160 && labels.has(normalized(label)) ? label : " ";
   });

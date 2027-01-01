@@ -101,6 +101,31 @@ test("a leading Use assignment does not absorb a second model's message",async t
   assert.equal(calls.length,before);
 });
 
+test("escaped quotes and fenced code examples do not authorize a second model",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  for (const task of [
+    'explain "print(\\"wait and say hello to three/worker\\")"',
+    'explain "print(\\"wait and ask three/worker to review\\")"',
+    "explain this example:\n```text\nwait and ask three/worker to review\n```",
+  ]) {
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt:"Use reviewer to "+task});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker"]);
+    assert.equal(calls.at(-1).messages.at(-1).content,task);
+  }
+});
+
+test("a plural possessive does not hide a second assignment or skip clarification",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  const first = "Ask reviewer to summarize employees' feedback.";
+  const result = await engine.run({workspace,model:"auto",prompt:first+"\nAsk missing to explain UDP."});
+  assert.match(result.text,/Which model.*missing/);
+  assert.equal(calls.length,0);
+  await engine.run({workspace,model:"auto",prompt:first+"\nAsk three/worker to explain UDP."});
+  assert.deepEqual(calls.map(call=>call.model),["two/worker","three/worker","one/lead"]);
+  assert.equal(calls[0].messages.at(-1).content,"summarize employees' feedback.");
+});
+
 test("dispatch ignores commands inside quoted messages and preserves contractions",async t=>{
   const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
   const prompt = 'Use reviewer to explain what\'s new and say "wait and ask missing to review" to three/worker.';

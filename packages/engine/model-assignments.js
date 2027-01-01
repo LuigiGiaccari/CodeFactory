@@ -1,7 +1,18 @@
 const header = /^(?:please\s+)?(?:say|send|relay|dispatch|assign|delegate)\s+(?:(?:these|the following)\s+)?(?:things|messages|tasks|requests)\s+to\s+(?:(?:the|these|different|specific|following|named)\s+)*models\s*:?\s*$/i;
 export function unquote(text) {
-  return text.trim().replace(/^(["'\x60])(.*)\1$/u,"$2").replace(/^“(.*)”$/u,"$1");
+  return text.trim().replace(/^(["'\x60])(.*)\1$/u,"$2").replace(/^“(.*)”$|^‘(.*)’$/u,"$1$2");
 }
+
+// Both direct dispatch and tool routing must ignore commands quoted as data.
+// Consume escaped delimiters together. An apostrophe after a letter or digit
+// cannot start a quotation (employees' feedback, don't).
+export const quotedDraft = new RegExp([
+  /```[\s\S]*?(?:```|$)/, /(?:^|\n)[ \t]*>[^\n]*/,
+  /"(?:\\[^\n]|[^"\\\n])*"/,
+  /(?<![\p{L}\p{N}])'(?:\\[^\n]|[^'\\\n]|'(?=[\p{L}\p{N}]))*'(?![\p{L}\p{N}])/u,
+  /“[^”\n]*”/, /‘(?:[^’\n]|’(?=[\p{L}\p{N}]))*’(?![\p{L}\p{N}])/u,
+  /\x60(?:\\[^\n]|[^\x60\\\n])*\x60/,
+].map(pattern=>pattern.source).join("|"),"gu");
 
 function assignment(line, hasHeader) {
   const item = line.replace(/^(?:[-*+]|\d+[.)])\s+/, "");
@@ -31,9 +42,9 @@ export function parseModelAssignments(prompt) {
   for (const line of lines) {
     // Locate separators outside quoted messages, then slice the original
     // text so contractions and commands quoted as data reach the right model.
-    const outside = line.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu,"_")
-      .replace(/"[^"]*"|'[^']*'|“[^”]*”|\x60[^\x60]*\x60/g,part=>"_".repeat(part.length));
-    if (/["'“”\x60]/u.test(outside)) return;
+    if (line.includes("```")) return;
+    const outside = line.replace(quotedDraft,part=>"_".repeat(part.length));
+    if (/["“”‘\x60]|(?<![\p{L}\p{N}])'/u.test(outside)) return;
     let start = 0;
     for (const match of outside.matchAll(separator)) {
       clauses.push(line.slice(start,match.index));
