@@ -15,7 +15,8 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
   try {
     await fs.mkdir(docs,{recursive:true});
     await fs.mkdir(path.join(home,"desktop"));
-    const markdown = "# Field notes\n\n![Sample](sample.png)\n\n**Survey complete.**";
+    const markdown = "# Field notes\n\n![Sample](sample.png)\n\n**Survey complete.**" +
+      "\n\nLong field summary.".repeat(100);
     const html = '<!doctype html><link rel="stylesheet" href="report.css"><h1>Survey report</h1><img src="sample.png" alt="Sample">';
     await Promise.all([
       fs.writeFile(path.join(docs,"notes.MD"),markdown),
@@ -61,9 +62,23 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     await preview.getByRole("heading",{name:"Field notes"}).waitFor();
     await page.waitForFunction(()=>document.querySelector("#sideDocumentDisplay article img")?.naturalWidth === 1);
     assert.equal(await preview.locator("strong").textContent(),"Survey complete.");
-    await page.locator("#sideDocumentSource").click();
+    const source = page.locator("#sideDocumentSource");
+    const readingPosition = () => preview.evaluate(node => node.scrollTop);
+    await preview.evaluate(node => { node.scrollTop = 320; });
+    await source.click();
     assert.equal(await page.locator("#sideFilePreview").inputValue(),markdown);
     assert.ok(await page.locator("#sideFilePreview").isVisible());
+    await source.click();
+    assert.equal(await readingPosition(),320,"Returning from source restores the rendered Markdown position");
+    await preview.evaluate(node => { node.scrollTop = 640; });
+    await open("Site photo");
+    const previousImage = await preview.locator(":scope > img").elementHandle();
+    await page.locator("#sideFileBack").click();
+    await preview.getByRole("heading",{name:"Field notes"}).waitFor();
+    assert.equal(await readingPosition(),640,"Back restores this visit's rendered position");
+    await previousImage.evaluate(image => image.dispatchEvent(new Event("error")));
+    await previousImage.dispose();
+    assert.equal(await preview.locator("article").count(),1,"A late image error leaves the current document intact");
     await open("Measurement data");
     assert.equal(await details.locator("pre").textContent(),measurements+"\n");
     await page.locator("#showDetailInChat").click();
@@ -128,6 +143,22 @@ module.exports = async function verifyDocumentPreviews(executablePath) {
     await app.evaluate(({clipboard})=>{clipboard.writeText=text=>{globalThis.surveyClipboard=text;};});
     await page.locator("#chat").getByRole("button",{name:"Copy reply as Markdown"}).click();
     assert.equal(await app.evaluate(()=>globalThis.surveyClipboard),narrative);
+    // The first history page arrives before ready refreshes the other settings.
+    await send([{type:"clear"},{type:"resumed",sessionId:id,responseDetail:"detailed",
+      history:[{role:"assistant",index:1,text:narrative}]}]);
+    await page.locator("#chat .turn-body li").first().waitFor();
+    assert.equal(await page.locator("#chat .reply-detail-link").count(),0);
+    const scope = page.locator("#detailScope"), detail = page.locator("#responseDetail");
+    await page.locator("#writingTools").click();
+    await scope.selectOption("chat");
+    await detail.selectOption("compact");
+    await scope.selectOption("all");
+    assert.equal(await detail.inputValue(),"detailed");
+    await page.keyboard.press("Escape");
+    // Viewing the shared default does not clear this chat's Compact override.
+    await send([{type:"running"},{type:"delta",text:narrative},{type:"finished",outcome:"complete"}]);
+    await page.locator("#chat").getByRole("button",{name:"Read full reply",exact:true}).waitFor();
+    assert.equal(await page.locator("#chat .turn-body li:visible").count(),6);
     console.log("Verified compact live and reopened replies, full Markdown copy, searchable measurements and right-pane document previews.");
   } finally {
     if (app) await app.close();
