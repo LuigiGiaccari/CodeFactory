@@ -123,8 +123,8 @@ test("Windows releases the conversation lock when its writer exits during a turn
         session.messages.push({role:"user",content:"Keep this request."});
         await save();
         process.send(session.sessionId);
-        setInterval(()=>{},1000);
-        await new Promise(()=>{});
+        // Keep the suspended session reachable until the parent terminates this writer.
+        await new Promise(resolve=>process.once("message",resolve));
       });
     `;
     const child=spawn(process.execPath,["--input-type=module","-e",script,home,project],{
