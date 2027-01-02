@@ -253,7 +253,9 @@ test("usage insights page archived calls and export full accounting without tran
   const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
     session.messages=[{role:"user",content:"personal prompt"}];
     session.ledger=[{kind:"import-total",usage:{totalTokens:13}},...Array.from({length:212},(_,i)=>({
-      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",durationMs:i%2 ? undefined : i,usage:{
+      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",durationMs:i%2 ? undefined : i,
+      ...(i===0 && {failure:{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded",message:"personal prompt"},
+        headers:{authorization:"personal prompt"},transportReason:"personal prompt"}}),usage:{
         inputTokens:80+i,cachedInputTokens:20,cacheWriteTokens:10,outputTokens:30
       },cost:{source:"measured",amount:0,currency:"USD"}
     }))];
@@ -283,6 +285,9 @@ test("usage insights page archived calls and export full accounting without tran
   assert.deepEqual(exported.inferences,[...oldest.inferences,...middle.inferences,...newest.inferences]);
   assert.equal(exported.inferences[0].model,"b");
   assert.equal(exported.inferences[0].status,"failed");
+  assert.deepEqual(exported.inferences[0].failure,{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded"}});
+  assert.equal(exported.inferences[0].failureSummary,"HTTP 429 · rate_limit_exceeded");
+  assert.equal(failed.inferences[1].failureSummary,"No failure details were recorded for this call.");
   assert.deepEqual(exported.inferences[0].tokenMix,{
     read:20,write:10,input:50,output:30,unclassified:0,incompleteCalls:0,inputReported:true
   });
@@ -761,4 +766,45 @@ test("suggestions honor model fallback, remove private text and reject tool-only
   assert.ok(calls.every(c=>!c.tools && !JSON.stringify(c.messages).includes(secret) && !JSON.stringify(c.messages).includes("fixture-credential")));
   assert.equal(result.suggestion,"Confirm the expected input. [private instruction]");
   assert.deepEqual(session,original);
+});
+
+test("failure filters retain status totals, missing data and currency coverage across pages",async()=>{
+  const ledger=Array.from({length:110},()=>({model:"sample",status:"failed",failure:{type:"provider",httpStatus:429},
+    cost:{source:"measured",amount:1,currency:"USD"},usage:{inputTokens:0,outputTokens:0}}));
+  ledger.push({status:"failed",model:"sample",failure:{type:"caller_cancelled"}},
+    {status:"failed",model:"sample"},{status:"failed",model:"other",failure:{type:"provider",httpStatus:503}});
+  const page=(cause,before)=>inferencePage(null,{ledger},before,true,"sample",undefined,true,cause);
+  const first=await page("providers");
+  assert.equal(first.inferences.length,100);
+  assert.equal(first.matchingTotals.calls,110);
+  assert.equal(first.matchingTotals.missingTokens,0);
+  assert.equal(first.matchingTotals.costs[0].amount,110);
+  assert.deepEqual(Object.fromEntries(first.failureGroups.map(row=>[row.key,row.calls])),{unknown:1,cancelled:1,"HTTP 429":110});
+  assert.equal((await page("HTTP 429",first.before)).inferences.length,10);
+  const cancelled=await page("cancelled");
+  assert.equal(cancelled.matchingTotals.unpriced,1);
+  assert.equal(cancelled.matchingTotals.missingTokens,1);
+  assert.deepEqual((await page("unknown")).inferences.map(row=>row.index),[112]);
+});
+
+test("transcript previews restrict clean and round-trip copies to confirmed turns",async t=>{
+  const {inspectConversation,exportConversation}=await import("../packages/engine/transcript.js");
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-transcript-range-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home=path.join(tmp,"data"),workspace=path.join(tmp,"project");
+  await fs.mkdir(workspace);
+  const sessionId=await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.messages=["one","first","two","second","three","third"].map((content,index)=>({role:index%2 ? "assistant" : "user",content}));
+    await save();
+    return session.sessionId;
+  });
+  const {turns,revision}=await inspectConversation(home,{workspace,sessionId});
+  assert.deepEqual(turns.map(turn=>turn.prompt),["one","two","three"]);
+  const request={workspace,sessionId,title:"Range",range:{from:2,to:2,revision}};
+  const clean=await exportConversation(home,{...request,clean:true});
+  assert.equal(clean,"# Range\n\n## User\n\ntwo\n\n## Assistant\n\nsecond\n");
+  const native=await exportConversation(home,request);
+  assert.match(native,/<!-- CodeFactory transcript /);
+  assert.doesNotMatch(native,/first|third/);
+  await assert.rejects(exportConversation(home,{...request,range:{...request.range,revision:"stale"}}),/changed/);
 });

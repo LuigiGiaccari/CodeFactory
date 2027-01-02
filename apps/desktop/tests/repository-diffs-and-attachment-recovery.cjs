@@ -135,6 +135,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       return child.right<=rect.left+1 ? arrow.b>0 : child.left>=rect.right-1 && arrow.b<0;
     }),"The arrow points toward the active submenu");
     assert.ok(await action("Copy relative path").evaluate(row=>row===document.activeElement));
+    assert.ok((await page.locator("#treeMenu-paths").boundingBox()).width<=340);
     await page.keyboard.press("ArrowUp");
     assert.ok(await action("Copy full path").evaluate(row=>row===document.activeElement));
     assert.equal(await action("Copy full path").locator("small").textContent(),path.join(primary,"count.txt"));
@@ -406,8 +407,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffPatch").press("Control+f");
     // Consecutive removed lines point to their own replacements in the raw patch.
-    await page.locator("#projectDiffQuery").fill("-Reading ");
-    assert.equal(await page.locator("#projectDiffDestination").textContent()," · next L3");
+    const side=page.locator("#projectDiffFindScope");
+    if(!await side.isVisible()) await page.locator("#diffFindOptions").click();
+    await side.selectOption("removed");
+    await page.locator("#projectDiffQuery").fill("Reading ");
+    assert.equal(await page.locator("#projectDiffDestination").textContent()," · Removed L2 · next L3");
+    await side.selectOption("all");
     await page.locator("#projectDiffQuery").fill("tide at the");
     await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#projectDiffPatch").press("Alt+j");

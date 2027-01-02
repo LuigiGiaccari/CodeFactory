@@ -72,7 +72,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await browseChanges();
     await diffList.locator(`[data-path="${file}"][data-kind="${kind}"]`).click();
     await page.locator("#projectDiffPatch .diff-add").filter({hasText:addition}).waitFor();
-    assert.equal(await page.locator("#projectDiffReview .diff-hunk").textContent(),"Line 1");
+    assert.equal(await page.locator("#projectDiffReview .diff-hunk").textContent(),"Changed L1");
     assert.equal(await page.locator("#projectDiffRawToggle").getAttribute("aria-expanded"),"false");
     const added = page.locator("#projectDiffReview .diff-add");
     assert.equal(await added.locator(".diff-new-line").textContent(),"1");

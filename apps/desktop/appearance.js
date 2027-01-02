@@ -57,6 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const category = document.getElementById("settingsCategory");
   const sections = settings.querySelectorAll(".settings-group");
   function showCategory(id) {
+    if(id==="settingsUpdates") showInstallLocations();
     category.value = id;
     for (const section of sections) section.hidden = section.id !== id;
     for (const button of categories.children) {
@@ -96,6 +97,18 @@ document.addEventListener("DOMContentLoaded", () => {
     fitCategories();
     (category.offsetWidth ? category : categories.firstElementChild).focus();
   });
+  async function showInstallLocations() {
+    const target=document.getElementById("installLocations");
+    target.textContent="Checking installation paths…";
+    try {
+      const {executable,startMenu,updateHere}=await window.codefactory.installation();
+      const lines=["Running copy · "+executable];
+      if(startMenu) lines.push("Start menu · v"+startMenu.version+(startMenu.same?" · Same copy":" · Different copy")+"\n"+startMenu.target);
+      else if(navigator.platform.startsWith("Win")) lines.push("Start menu · Shortcut unavailable or unverified");
+      lines.push(updateHere?"An in-app update targets the running copy.":"Automatic installation is unavailable for this copy.");
+      target.textContent=lines.join("\n\n");
+    } catch {target.textContent="Could not read the installation paths.";}
+  }
   const version = document.getElementById("desktop-version");
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");

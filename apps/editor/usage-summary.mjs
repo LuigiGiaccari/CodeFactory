@@ -1,4 +1,4 @@
-// Markdown reports contain accounting metadata only. Request previews can contain source text.
+// Usage reports contain accounting metadata and sanitized failure summaries.
 const count = value => Number.isFinite(value) ? String(value) : "Unreported";
 const field = value => String(value ?? "Unattributed").replace(/[\r\n]+/g," ")
   .replace(/([\\`*_{}\[\]<>|])/g,"\\$1");
@@ -57,6 +57,11 @@ export function usageMarkdown({startedAt,budget,cost,inferences},context={},filt
         money(call.cost.currency,call.cost.amount)+" ("+field(call.cost.source)+")" : "Unpriced",
       ...(filter ? [count(call.durationMs),count(totalTokens(call.usage))] : [])].join(" | ")+" |");
   }
+  const failures=inferences.filter(call=>call.failureSummary);
+  if (failures.length) {
+    lines.push("","## Failure details","");
+    for (const call of failures) lines.push("- Call "+call.index+" · "+field(call.failureSummary));
+  }
   if (filter?.comparedCalls) lines.push("","## Change from pinned call","",...callChanges(inferences).map(([metric,value])=>"- "+metric+": "+value));
   if (!inferences.length) lines.push("","No individual calls recorded.");
   return lines.join("\n")+"\n";
@@ -76,12 +81,13 @@ function callChanges([a,b]) {
       currency && b.cost?.currency ? "Different currencies" : "Unknown"]];
 }
 
-function exportScope({model,failures,order,callIndex,comparedCalls,markedCalls}) {
+function exportScope({model,failures,cause,order,callIndex,comparedCalls,markedCalls}) {
   if (markedCalls) return "Marked calls · "+markedCalls.length;
   if (comparedCalls) return "Compared calls #"+comparedCalls.join(" to #");
   if (callIndex) return "Selected call #"+callIndex;
   const sort=({tokens:"Most tokens",duration:"Slowest"})[order] || (order ? "Highest "+order.slice(5)+" cost" : "Chronological");
-  return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",sort].join(" · ");
+  return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",
+    cause && ({providers:"Provider failures",cancelled:"Cancellations",unknown:"Unknown failures",provider:"Other provider failures"}[cause] || cause),sort].filter(Boolean).join(" · ");
 }
 
 // Keep untrusted model labels as text when opened by a spreadsheet.
@@ -92,11 +98,11 @@ function csvCell(value) {
   return '"'+(/^\s*[=+@-]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
 }
 export function callsCsv({inferences,cost},filter) {
-  const rows=[["Call","Model","Operation","Status","Duration (ms)","Input","Cache read","Cache write","Output","Total tokens","Currency","Cost","Source"]];
+  const rows=[["Call","Model","Operation","Status","Duration (ms)","Input","Cache read","Cache write","Output","Total tokens","Currency","Cost","Source","Failure details"]];
   for (const call of inferences) {
     const usage=call.usage || {};
     rows.push([call.index,call.model ?? "Unattributed",call.kind,call.status,call.durationMs,usage.inputTokens,
-      usage.cachedInputTokens,usage.cacheWriteTokens,usage.outputTokens,totalTokens(usage),call.cost?.currency,call.cost?.amount,call.cost?.source]);
+      usage.cachedInputTokens,usage.cacheWriteTokens,usage.outputTokens,totalTokens(usage),call.cost?.currency,call.cost?.amount,call.cost?.source,call.failureSummary ?? ""]);
   }
   if (filter.comparedCalls) {
     for (const row of rows.slice(1)) row.forEach((value,i)=>{ if (value==null) row[i]="Unknown"; });

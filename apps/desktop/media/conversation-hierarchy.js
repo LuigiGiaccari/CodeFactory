@@ -76,13 +76,13 @@ function tabCaptionOptions(titles,compact) {
 
 // The sidebar may have more neighbors than the tab strip. Apply the same
 // collision checks to the entire list, including titles with shared verbs.
-function sidebarCaptions(titles) {
+function sidebarCaptions(titles,descriptive=false) {
   const compact=compactTabTitles(titles,new Map(titles.map(title=>[title,""])));
   const result=new Map();
   for (const [title,options] of tabCaptionOptions(titles,compact)) {
     const pair=options.find(option=>option.split(" ").length===2);
     const distinctive=options.find(option=>!option.includes(" "));
-    const label=pair && (pair.length<=14 || pair.length<=16 && title.toLowerCase().endsWith(pair.toLowerCase())) ? pair : distinctive || pair || options[0];
+    const label=pair && (pair.length<=14 || pair.length<=20 && title.toLowerCase().endsWith(pair.toLowerCase())) ? pair : distinctive || pair || options[0];
     if (label && label.length<title.length) result.set(title,label);
   }
   // A long request often starts with a generic action. Keep its distinguishing
@@ -94,10 +94,11 @@ function sidebarCaptions(titles) {
     endings.set(key,(endings.get(key)||0)+1);
   }
   for (const title of titles) {
-    if (result.has(title) || title.length<=22 || !/^(?:add|isolate|compare|verify|update|check|review|investigate|inspect)\s/iu.test(title) ||
+    const compact=result.get(title);
+    if ((compact && (!descriptive || compact.includes(" ") || /\d/u.test(compact))) || title.length<=22 || !/^(?:add|isolate|compare|verify|update|check|review|investigate|inspect)\s/iu.test(title) ||
         /\b(?:no|not|never|cannot|without|except|unless)\b|n['’]t\b/iu.test(title)) continue;
     const tail=lastPhrase(title), key=tail.toLowerCase();
-    if (!tail || endings.get(key)!==1 || reserved.has(key)) continue;
+    if (!tail || endings.get(key)!==1 || reserved.has(key) || compact && (tail.length>22 || !tail.includes(" "))) continue;
     result.set(title,tail.charAt(0).toUpperCase()+tail.slice(1));
     reserved.add(key);
   }
@@ -264,7 +265,8 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       tab.className="side-other-draft";
       button.after(tab);
     }
-    tab.textContent="Draft · Tab "+row.draftTab.number;
+    tab.replaceChildren(sidebarStatusGlyph("draft"),String(row.draftTab.number));
+    tab.setAttribute("aria-label","Draft · Tab "+row.draftTab.number);
     tab.title="Switch to the unsent draft in tab "+row.draftTab.number;
     tab.onclick=async()=>{
       try {
@@ -285,7 +287,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const needsReview = needsConversationReview(row);
   const reviewHint = needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
   const extraDraft = symbol!=="draft" && !!(draftHelp || row.hasDraft || row.firstDraft);
-  const signature = JSON.stringify([symbol,label,extraDraft,reviewHint,row.updatedAt,time]);
+  const warning=row.commandFailed && row.outcome==="complete" ? "Reply complete · "+row.commandFailed+
+    (row.commandFailed===1 ? " command failed" : " commands failed") : "";
+  const signature = JSON.stringify([symbol,label,extraDraft,reviewHint,row.updatedAt,time,warning]);
   if (meta.dataset.signature !== signature) {
     const parts = [];
     if (time) {
@@ -307,16 +311,20 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     const status = document.createElement("span");
     status.className = "side-row-status";
     status.dataset.label = label;
-    status.append(sidebarStatusGlyph(symbol));
+    if (warning) {
+      status.dataset.label=warning;
+      status.classList.add("command-warning");
+      status.append(sidebarGlyph("icon-command-error"));
+    } else status.append(sidebarStatusGlyph(symbol));
     meta.replaceChildren(...parts,status);
     meta.dataset.signature = signature;
   }
   const draftDetail = draftHelp || (extraDraft ? "Unsent draft" : "");
   const description = draftDetail && symbol!=="draft" ? label+" · "+draftDetail : draftDetail || label;
   const reviewDescription=needsReview && (description===reviewLabels[row.outcome] ? "Needs review" : reviewHint);
-  button.setAttribute("aria-description",[description,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
+  button.setAttribute("aria-description",[description,warning,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
-  else button.title = [button.getAttribute("aria-label"),label,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
+  else button.title = [button.getAttribute("aria-label"),label,warning,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
 }
 
@@ -704,7 +712,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         selected.click();
       } else if (picks.size) {
         stagedSections.set(section,{query:query.value,outcome:filter.value,removing,scope:scope.value,
-          destination:destination.value,operation:operation.value,drafts:draftOnly.checked,
+          destination:destination.value,operation:operation.value,drafts:draftOnly.checked,continue:continueChecked.checked,
           keys:new Set([...picks].map(activityKey))});
       }
     };
@@ -761,6 +769,11 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     };
     query.hidden=false;
     const submit=by("fileSelected"), candidates=savedRows();
+    const resumed=by("sectionResumed"), reveal=by("showSectionPicks");
+    const finish=submit.closest("form").firstElementChild;
+    resumed.hidden=true;
+    resumed.querySelector("button").onclick=()=>chooseSectionChats(section);
+    reveal.onclick=()=>selected.click();
     let filed=candidates.filter(row=>row.section===section).length;
     by("sectionChatsTitle").textContent="Add chats to "+section;
     query.value="";
@@ -788,7 +801,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       scope.hidden=!!hiddenRows || !outside;
       scope.options[0].textContent=(reviewing ? "Original matches (" : "Visible only (")+count+")";
       scope.options[1].textContent="All selected ("+picks.size+")";
-      const partial=!scope.hidden && scope.value==="visible";
+      const partial=outside>0 && scope.value==="visible";
       if (reviewing) for (const label of list.querySelectorAll("label")) {
         const excluded=partial && !originalMatches?.has(label.chat);
         label.toggleAttribute("data-excluded",excluded);
@@ -802,7 +815,16 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       submit.onclick=()=>file(partial ? matches.filter(row=>picks.has(row)) : [...picks],to,partial && continueChecked.checked);
       selected.textContent=reviewing ? "Back to search" : "Selected ("+picks.size+")";
       selected.disabled=!reviewing && !picks.size;
-      if (hiddenRows) submit.disabled=true;
+      reveal.hidden=!!chosen || !picks.size || reviewing;
+      if (!reveal.hidden) by("sectionSummary").append(" · This filter excludes every selection.");
+      if (hiddenRows) {
+        by("sectionChatsTitle").textContent=outside+" hidden selections · "+section;
+        by("sectionSummary").textContent=picks.size+" selected · "+count+" outside this view · "+chosen+" in the pending "+(to ? "move" : "removal");
+        selected.textContent="Back to pending "+(to ? "move" : "removal");
+        submit.disabled=true;
+      }
+      by("sectionRemaining").hidden=receipt.hidden;
+      finish.textContent=receipt.hidden ? "Cancel" : "Finish without "+(to ? "moving " : "removing ")+picks.size+" more";
     }
     query.oninput=()=>{
       list.replaceChildren();
@@ -850,6 +872,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const selection=eligible.map(session=>({session,target:{projectId:session.projectId ?? null,folder:session.folder,treeId:session.treeId,sessionId:session.sessionId}}));
       const moved=await moveSection(selection,to);
       await refresh();
+      resumed.hidden=true;
       if (keepGoing && dialog.open) {
         for (const {session} of moved) {
           picks.delete(session);
@@ -899,8 +922,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if ([...destination.options].some(o=>o.value===prior.destination)) destination.value=prior.destination;
       if (destination.value) operation.value=prior.operation;
       scope.value=prior.scope;
+      continueChecked.checked=prior.continue;
       for (const row of candidates)
         if (prior.keys.has(activityKey(row)) && (row.section===section)===removing) picks.add(row);
+      resumed.hidden=!picks.size;
+      const target=removing && operation.value==="move" ? destination.value : section;
+      resumed.querySelector("span").textContent="Resumed selection · "+target+" · "+picks.size+" selected";
     }
     query.oninput();
     dialog.showModal();
@@ -1123,7 +1150,31 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const button=by("reviewUnopened"), seen=logViews.get(key)?.seen;
     const remaining=count-(seen?.size || 0);
     by("reviewUnopenedPrompt").hidden=true;
-    by("reviewOpened").textContent=(seen?.size || 0)+" of "+count+" opened";
+    const progress=by("reviewOpened"), checklist=by("reviewChecklist");
+    progress.hidden=false;
+    progress.textContent=(seen?.size || 0)+" of "+count+" opened";
+    checklist.replaceChildren();
+    if (!failures) progress.onclick=()=>{
+      by("reviewPreviewEvidence").open=true;
+    };
+    else {
+      progress.onclick=null;
+      for (const [i,entry] of failures.entries()) {
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent=(seen.has(i) ? "Opened" : "Unopened")+" · "+(i+1)+" · "+entry.command;
+        if (at===i) jump.setAttribute("aria-current","true");
+        jump.onclick=()=>{
+          checklist.hidePopover();
+          const picker=by("reviewCommandPicker");
+          picker.value=String(i);
+          picker.onchange();
+          by("reviewPreviewEvidence").open=true;
+          picker.focus();
+        };
+        checklist.append(jump);
+      }
+    }
     const here=failures && !seen.has(at), next=failures?.find((_,i)=>!seen.has(i));
     button.hidden=remaining<=0;
     button.textContent=here ? "Mark this opened" : "Next unopened ("+remaining+")"+(next ? " · "+next.command : "");
@@ -1143,6 +1194,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const numbered=by("reviewNumbered"), sensitive=by("reviewLogCase"), displayed=by("reviewDisplayed");
     const nameBack=by("reviewNameBack"), options=by("reviewLogOptions");
     const menu=by("reviewCopyMenu"), copied=by("reviewCopied"), alternative=by("reviewAlternative");
+    const copyCommand=by("reviewCommandCopyHits"), outcome=by("reviewOutcome");
+    copyCommand.hidden=outcome.hidden=true;
+    const label=by("reviewActiveSource") || document.createElement("span");
+    label.id="reviewActiveSource";
+    label.hidden=true;
+    count.after(label);
     function closeMenu() {
       if (menu.matches(":popover-open")) menu.hidePopover();
       copied.textContent="";
@@ -1150,6 +1207,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     function copiedOutput(message) {
       closeMenu();
       copied.textContent=message;
+      requestAnimationFrame(keepVisible);
     }
     output.reviewObserver?.disconnect();
     let following=false;
@@ -1157,6 +1215,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (!following) return;
       const hit=output.querySelector('[aria-current=true]');
       if (!hit) return;
+      const inner=output.getBoundingClientRect(), mark=hit.getBoundingClientRect();
+      if (mark.bottom>inner.bottom-6) output.scrollTop+=mark.bottom-inner.bottom+8;
+      else if (mark.top<inner.top+6) output.scrollTop-=inner.top-mark.top+8;
       const bounds=body.getBoundingClientRect(), box=hit.getBoundingClientRect();
       const top=Math.max(bounds.top,field.closest(".review-search").getBoundingClientRect().bottom);
       if (box.bottom>bounds.bottom) body.scrollTop+=box.bottom-bounds.bottom+5;
@@ -1164,6 +1225,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     };
     output.reviewObserver=new ResizeObserver(keepVisible);
     output.reviewObserver.observe(body);
+    output.reviewObserver.observe(output);
+    output.reviewObserver.observe(copied);
+    // A resize can also scroll. Stop following only on user input.
+    body.onwheel=body.ontouchmove=()=>{following=false;};
     output.reviewObserver.observe(field.closest(".review-search"));
     closeMenu();
     alternative.hidden=true;
@@ -1247,6 +1312,26 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       },failures,at);
       picker.value=String(at);
       const entry=failures[at], failure=by("reviewPreviewFailure");
+      const lines=found[at]?.lines || [];
+      label.hidden=!field.value;
+      label.title=label.textContent="Command "+(at+1)+" · "+entry.command;
+      copyCommand.hidden=!lines.length;
+      copyCommand.textContent="Copy this command’s matches · "+lines.length+(lines.length===1 ? " line" : " lines");
+      const send=copyCommand.onclick=async()=>{
+        try {
+          const values=numbered.checked ? reviewLineExcerpts(entry.output,found[at].hits,false)
+            .map(line=>line.number+" │ "+line.text) : lines;
+          await api.copyText(entry.command+" · "+entry.reason+"\n"+values.join("\n"));
+          if (copyCommand.onclick===send) copiedOutput("Copied "+entry.command+" · "+lines.length+(lines.length===1 ? " line" : " lines"));
+        } catch { if (copyCommand.onclick===send) copyCommand.textContent="Retry copy"; }
+      };
+      if (lineCount) {
+        const i=lines.length ? at : found.findIndex(result=>result.hits.length);
+        const first=found[i].hits[state.index-offsets[i]] || found[i].hits[0];
+        const from=Math.max(0,first.start-first.offset-20), sample=first.line.slice(from,from+64);
+        const number=failures[i].output.slice(0,first.offset).split(/\r\n|\n|\r/).length;
+        by("reviewNumberExample").textContent=failures[i].command+" · line "+number+" │ "+(from?"…":"")+sample+(from+64<first.line.length?"…":"");
+      }
       failure.querySelector("span").textContent=entry.reason;
       const code=failure.querySelector("code");
       code.replaceChildren();
@@ -1363,6 +1448,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (following) {
         field.closest(".review-search").scrollIntoView({block:"start"});
         hit.scrollIntoView({block:"nearest"});
+        requestAnimationFrame(keepVisible);
       }
       else {
         output.scrollTop=state.top;
@@ -1374,16 +1460,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         if (output.clientHeight) {
           state.top=output.scrollTop;
           state.outer=body.scrollTop;
-          if (hit) {
-            const box=hit.getBoundingClientRect(), viewport=body.getBoundingClientRect(), inner=output.getBoundingClientRect();
-            following=box.top>=Math.max(viewport.top,inner.top)-1 && box.bottom<=Math.min(viewport.bottom,inner.bottom)+1;
-          }
         }
       };
       body.onscroll=output.onscroll=remember;
       remember();
     };
-    function search(resume=false,carry=false,exactNumbers=false,useAlternatives=false) {
+    function search(resume=false,carry=false,exactNumbers=false,useAlternatives=false,mode) {
       const id=scope.value==="all" ? "all" : at;
       // Scope changes keep the same occurrence within this command, even
       // when earlier commands contribute hits to the new global position.
@@ -1404,7 +1486,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         };
       }
       state=prior || {query:field.value,exactNumbers,whole:whole.checked,words:words.checked,sensitive:sensitive.checked,index:0,top:0};
-      if (!prior) state.useAlternatives=useAlternatives;
+      if (!prior) {
+        state.useAlternatives=useAlternatives;
+        state.mode=mode;
+      }
       saved.views.set(id,state);
       field.value=state.query;
       total=0;
@@ -1416,7 +1501,18 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const alternatives=conversationAlternatives(field.value);
       const either=alternatives && new RegExp(alternatives.map(t=>reviewPattern(t,whole.checked,sensitive.checked,true).source).join("|"),sensitive.checked ? "gu" : "giu");
       patterns=state.useAlternatives && either ? [either] : expressions(state.exactNumbers);
+      const exit=/^exit(?:\s+(?:code|status))?\s+(-?\d+)$/i.exec(field.value.trim());
+      const status=exit && state.mode!=="literal";
+      const allFailed=state.mode==="failed";
+      const outcomeTerm=/^(?:failed|failures?|failed commands?)$/i.test(field.value.trim());
+      outcome.hidden=!exit && !outcomeTerm;
+      outcome.textContent=status || allFailed ? "Search literal output" : exit ? "Match exit status" : "Failed commands · "+failures.length;
+      outcome.onclick=()=>{
+        search(false,false,false,false,status || allFailed ? "literal" : exit ? "status" : "failed");
+        field.focus({preventScroll:true});
+      };
       found=failures.map(entry=>{
+        if (status || allFailed) return {hits:[],lines:[]};
         const result=reviewLineMatches(entry.output,patterns,words.checked);
         if (state.useAlternatives && either) {
           const lengths=Array.from(entry.output.matchAll(either),match=>match[0].length);
@@ -1429,11 +1525,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const reasons=[];
       offsets=found.map(({hits,lines},i)=>{
         const offset=total;
-        const metadata=patterns.length && patterns.every(pattern=>failures[i].command.search(pattern)>=0 || failures[i].reason.search(pattern)>=0);
+        const metadata=allFailed || (status ? Number(/^Exit (-?\d+)$/i.exec(failures[i].reason)?.[1])===Number(exit[1]) :
+          state.mode!=="literal" && patterns.length && patterns.every(pattern=>failures[i].command.search(pattern)>=0 || failures[i].reason.search(pattern)>=0));
         // The journal serializes executable names with spaces as JSON strings.
         const program=failures[i].command.match(/^(?:"(?:\\.|[^"\\])*"|\S+)/)?.[0] || "";
         const args=failures[i].command.slice(program.length).trimStart();
-        const reason=!metadata ? "" : patterns.every(pattern=>program.search(pattern)>=0) ? "Name match" :
+        const reason=!metadata ? "" : allFailed ? "Failed" : status ? "Exit match" : patterns.every(pattern=>program.search(pattern)>=0) ? "Name match" :
           patterns.every(pattern=>args.search(pattern)>=0) ? "Argument match" :
           patterns.every(pattern=>failures[i].reason.search(pattern)>=0) ? "Exit match" : "Command match";
         reasons.push(reason);
@@ -1498,10 +1595,6 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       copyHits.textContent="Copy matching lines · "+lineCount+(lineCount===1?" line":" lines")+" · "+
         matching.length+(matching.length===1?" command":" commands");
       numbered.parentElement.hidden=!lineCount;
-      if (lineCount) {
-        const first=matching[0], sample=reviewLineExcerpts(failures[first].output,found[first].hits,false)[0];
-        by("reviewNumberExample").textContent=sample.number+" │ "+sample.text.slice(0,40);
-      }
       const send=copyHits.onclick=async()=>{
         try {
           await api.copyText(matching.map(i=>{
@@ -1521,7 +1614,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (!inspecting) delete state.inspecting;
       commands.replaceChildren();
       if (patterns.length) for (const [index,entry] of failures.entries()) {
-        if (!patterns.every(pattern=>entry.command.search(pattern)>=0 || entry.reason.search(pattern)>=0)) continue;
+        if (!reasons[index]) continue;
         const link=document.createElement("button");
         link.type="button";
         link.className="side-small";
@@ -2016,7 +2109,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const index=previewRows.findIndex(item=>activityKey(item)===key);
     const prompt=by("reviewUnopenedPrompt");
     prompt.hidden=true;
-    by("reviewOpened").textContent="";
+    by("reviewOpened").hidden=true;
+    by("reviewChecklist").replaceChildren();
     mark.hidden=!!row.reviewed;
     let failureCount=0;
     function confirmReview(action) {
@@ -2214,10 +2308,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     button.textContent="Review returned ("+count+")";
     button.onclick=()=>{activityFilter.value="returned";activityFilter.onchange();activityFilter.focus();};
     const undo=by("undoReturned"), detail=by("returnedDetails");
-    undo.hidden=detail.hidden=!keys;
-    if (!keys) return;
+    undo.hidden=detail.hidden=!keys || keys.length<2;
+    if (undo.hidden) return;
     const names=keys.map(key=>active.get(key).title || "Untitled");
-    undo.textContent="Undo return from Skipped · "+(keys.length===1 ? names[0] : keys.length+" chats");
+    undo.textContent="Undo return from Skipped · "+keys.length+" chats";
     undo.title=undo.textContent;
     detail.hidden=keys.length===1;
     detail.querySelector("ul").replaceChildren(...names.map(name=>{
@@ -2235,6 +2329,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   }
   let reviewSelection;
   const queue=by("reviewQueue");
+  const visibleReview=new IntersectionObserver(([entry])=>{
+    if (entry.target.isConnected) by("reviewSubject").classList.toggle("in-queue",entry.isIntersecting);
+  },{root:queue});
   // Keep the entire current row clear of the controls. Snap to whole rows
   // only on entry or a layout change, never while the user is scrolling.
   function revealReview() {
@@ -2267,6 +2364,14 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const skip=by("skipReview"), status=by("skipReviewStatus");
     const start=by("startReview");
     const pending=rows.filter(row=>!skippedReviews.has(skipKey(row)));
+    let position=0;
+    for (let i=1;i<=rows.length;i++) {
+      const index=(current+i)%rows.length;
+      const row=rows[index];
+      if (current===index || skippedReviews.has(skipKey(row))) continue;
+      row.reviewPosition=++position;
+      row.wraps=index<current;
+    }
     const skipped=rows.filter(row=>skippedReviews.has(skipKey(row)));
     const returnedAll=by("returnSkipped");
     returnedAll.hidden=selection!=="skipped" || !skipped.length;
@@ -2520,16 +2625,18 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       showSidebarUnread(open,row.unread);
       const heading = document.createElement("span");
       heading.className = "attention-title";
-      if (row.reviewNext) {
+      if (row.reviewPosition) {
         const marker=document.createElement("strong");
-        marker.textContent="Next";
+        marker.textContent=(row.reviewNext ? "Next" : "#"+row.reviewPosition)+(row.wraps ? " ↻" : "");
+        marker.title="Review position "+row.reviewPosition+(row.wraps ? " · after wrapping to the top" : "");
         marker.className="review-next-label";
         heading.append(marker);
       }
       heading.prepend(name);
-      const outcome=sidebarStatusGlyph(conversationStatus(row,false)[0]);
+      const outcome=row.commandFailed && kind(row)==="complete" ? sidebarGlyph("icon-command-error") : sidebarStatusGlyph(conversationStatus(row,false)[0]);
       if (row.commandFailed && kind(row)==="complete") {
-        open.setAttribute("aria-description","Reply complete · "+open.getAttribute("aria-description"));
+        outcome.classList.add("command-warning");
+        open.setAttribute("aria-description","Reply complete · "+row.commandFailed+(row.commandFailed===1 ? " command failed" : " commands failed"));
       }
       heading.append(outcome);
       if (draft) heading.append(sidebarStatusGlyph("draft"));
@@ -2585,6 +2692,35 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           item.append(reason);
         }
         if (selection==="returned") {
+          const edit=document.createElement("button"), note=document.createElement("textarea");
+          const save=document.createElement("button"), cancel=document.createElement("button");
+          note.className="skip-note";
+          note.setAttribute("aria-label","Private review note for "+title);
+          note.maxLength=120;
+          note.rows=2;
+          edit.className=save.className=cancel.className="side-small";
+          edit.textContent=text ? "Edit note" : "Add note";
+          save.textContent="Save";
+          cancel.textContent="Cancel";
+          save.hidden=cancel.hidden=note.hidden=true;
+          edit.onclick=()=>{
+            save.hidden=cancel.hidden=note.hidden=false;
+            edit.hidden=true;
+            note.value=skipNotes.get(key) || "";
+            note.focus();
+          };
+          cancel.onclick=()=>{
+            save.hidden=cancel.hidden=note.hidden=true;
+            edit.hidden=false;
+            edit.focus();
+          };
+          save.onclick=()=>{
+            if (note.value.trim()) skipNotes.set(key,note.value.trim());
+            else skipNotes.delete(key);
+            attentionSignature=undefined;
+            renderAttention(snapshot);
+          };
+          item.append(edit,note,save,cancel);
           const sendBack=document.createElement("button");
           sendBack.className="side-small review-reskip";
           sendBack.textContent="Send back to Skipped";
@@ -2664,6 +2800,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const previousCurrent=attentionList.querySelector('[aria-current=true]')?.closest("li")?.dataset.key;
     attentionList.replaceChildren(fragment);
     const reviewItem=attentionList.querySelector('[aria-current=true]')?.closest("li");
+    visibleReview.disconnect();
+    by("reviewSubject").classList.toggle("in-queue",!!reviewItem);
+    if (reviewItem) visibleReview.observe(reviewItem);
     if (reviewItem && !focusKey && (previousCurrent!==reviewItem.dataset.key || reviewSelection!==selection)) {
       requestAnimationFrame(revealReview);
     }
@@ -2862,7 +3001,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const titles=rows.map(row=>row.title || "New conversation");
-    const prefixes=conversationTitlePrefixes(titles), captions=sidebarCaptions(titles);
+    const prefixes=conversationTitlePrefixes(titles), captions=sidebarCaptions(titles,true);
     for (const [index,row] of rows.entries()) {
       const activeList = !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId,row.archived]);
@@ -2882,11 +3021,21 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
       setConversationTitle(name,title,prefixes.get(title),captions.get(title));
+      open.querySelector(".filter-title-hit")?.remove();
+      const query=source==="filter" && (temporaryRule || savedFilters.get(filter))?.title;
+      if (query && captions.has(title) && !captions.get(title).toLowerCase().includes(query.toLowerCase())) {
+        const terms=query.split(/\s+/).filter(Boolean).map(RegExp.escape);
+        const fragment=document.createElement("small");
+        fragment.className="filter-title-hit";
+        appendSearchHighlights(fragment,title,new RegExp(terms.join("|"),"giu"));
+        open.append(fragment);
+      }
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       const skipped=source==="filter" && temporaryRule?.reviewGroup && skippedReviews.has(skipKey(row));
-      showSidebarStatus(open,row,"",skipped ? "Skipped · still pending" : ["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
+      const state=commandStates.get(activityKey(row));
+      showSidebarStatus(open,state?.revision===row.updatedAt && state?.failed ? {...row,commandFailed:state.failed} : row,"",skipped ? "Skipped · still pending" : ["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
       if (row.archived) {
         open.setAttribute("aria-label","Preview archived chat "+title);
         open.title="Read only · "+title;
@@ -3032,6 +3181,23 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       }
       box.append(save);
       broaden("Restore filter");
+      const original=savedFilters.get(filter);
+      if (original) {
+        const describe=item=>[item.title || "Any title",...([item.status,...(item.statuses || [])].map(x=>
+          [...by("workspaceFilterStatus").options].find(o=>o.value===x)?.textContent || "Any status")),
+          item.projectId && snapshot.projects.find(p=>p.id===item.projectId)?.name,matchingRows(item,false).length+" chats"].filter(Boolean).join(" · ");
+        const hint=document.createElement("small");
+        hint.hidden=true;
+        const attach=(control,summary)=>{
+          control.title=summary;
+          control.onmouseenter=control.onfocus=()=>{hint.textContent=summary;hint.hidden=false;};
+          control.onmouseleave=control.onblur=()=>{hint.hidden=true;};
+        };
+        attach(box.lastElementChild,"Restore · "+describe(rule)+" → "+describe(original));
+        const update=[...box.children].find(button=>button.textContent==="Update this filter");
+        if (update) attach(update,"Update · "+describe(original)+" → "+describe(rule));
+        box.append(hint);
+      }
     }
   }
   function matchingRows(rule,sort=true) {
@@ -3047,6 +3213,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     return {projectId,projects,sections:[...new Set([...namedSections,...savedRows().map(row=>row.section).filter(Boolean)])].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
+    by("sideAllChatsFilter").hidden=filtered || filter!=="review";
     hierarchy.hidden = filtered;
     const rule = temporaryRule || savedFilters.get(filter);
     if (!filtered) by("sideHistoryHeading").textContent = rule?.name || (filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats");
@@ -3248,7 +3415,14 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     pinnedSection.hidden = !!filter && noPins;
     revealCurrent();
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,
+    peerTitles:target=>savedRows().filter(row=>row.sessionId!==target.sessionId && (row.projectId ?? null)===(target.projectId ?? projectId ?? null)).map(row=>row.title),
+    status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+    reviewInfo(row) {
+      const state=commandStates.get(activityKey(row)), key=skipKey(row);
+      return {skipped:skippedReviews.has(key),commands:state?.revision===row.updatedAt && state?.failed,
+        note:!row.reviewed && skipNotes.get(key) || ""};
+    },
     reviewBadge(row) {
       const state=commandStates.get(activityKey(row));
       const count=state?.revision===row.updatedAt && state?.failed;

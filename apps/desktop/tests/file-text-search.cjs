@@ -95,14 +95,15 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     return field.selectionStart===start && field.selectionEnd===start+query.length;
   },{line,query});
   await page.locator("#sideAddSelection").click();
-  await page.getByRole("button",{name:"Preview "+file+" · lines 6301–6301",exact:true}).click();
+  const offset=line.lastIndexOf(query);
+  const columns=" · cols "+(offset+1)+"–"+(offset+query.length);
+  await page.getByRole("button",{name:"Preview "+file+" · lines 6301–6301"+columns+" · "+query,exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),query);
   await page.locator("#attachmentFindToggle").click();
   await page.locator("#attachmentQuery").fill(query);
   assert.equal(await page.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 6301");
   assert.equal(await page.locator(".attachment-line-numbers").textContent(),"6301");
   await page.locator("#attachmentSourceStatus").filter({hasText:"Matches file on disk"}).waitFor();
-  const offset=line.lastIndexOf(query);
   assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),
     "Copy "+file+":6301:"+(offset+1)+"-6301:"+(offset+query.length)+" for Quick Open (Ctrl+P)");
   await page.locator("#attachmentFindClose").click();
@@ -322,7 +323,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextClearSelection").click();
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
-  await page.locator("#fileTextPosition").filter({hasText:"1 of 17"}).waitFor();
+  await page.locator("#fileTextPosition").filter({hasText:"Match 1 / 17"}).waitFor();
   assert.equal(await page.locator("#fileTextOpen").innerText(),"Open line 1 ↵");
   await input.press("ArrowDown");
   assert.equal(await page.locator("#fileTextHint").textContent(),"Space to select");
@@ -422,9 +423,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }),"Pagination stays with the match count above the scrolling results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"1 of 50 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 1 / 50+");
+  assert.match(await page.locator("#fileTextPosition").getAttribute("aria-description"),/More matches/);
   await page.locator("#fileTextNextHit").click();
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"2 of 50 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 / 50+");
   const manyLine=results.locator("input").first();
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
@@ -434,7 +436,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"2 of 100 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 / 100+");
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line · 1 selected");
   await page.locator("#fileTextPreview").click();
   await excerpts.waitFor();

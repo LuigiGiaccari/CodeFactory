@@ -328,9 +328,8 @@ function attachmentTextPreview(source,toggle,rendered) {
 function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
-  let draft, expanded = false, items = [], largestId, largestShare;
+  let draft, expanded = false, items = [], largestId, largestShare, fileTokens;
   const info=by("composerInfo"), settings=info.parentElement, header=toggle.parentElement;
-  let compact=false;
   // Measure the actual remainder after the count and live usage controls.
   // Visibility leaves the flex measurement unchanged as the estimate updates.
   const estimate=by("draftFileCost");
@@ -339,15 +338,11 @@ function draftItemDisclosure(by) {
   }).observe(estimate);
   // Use one set of live budget controls and preserve focus as the side pane changes width.
   function placeUsage() {
-    const inline=compact && !toggle.hidden && !expanded && !excerpts.childElementCount &&
+    const inline=!toggle.hidden && !expanded && !excerpts.childElementCount &&
       items.every(item=>item.kind!=="selection");
     const parent=inline ? header : settings;
     if (info.parentElement!==parent) parent.moveBefore(info,null);
   }
-  new ResizeObserver(([entry])=>{
-    compact=entry.contentRect.width<=30*parseFloat(getComputedStyle(document.documentElement).fontSize);
-    placeUsage();
-  }).observe(settings.parentElement);
   function render() {
     const total = items.length, pastes = excerpts.childElementCount;
     const selections = items.filter(item=>item.kind==="selection");
@@ -374,9 +369,32 @@ function draftItemDisclosure(by) {
     const names = grouped && files===total && !pastes ? items.map(item=>item.name) : [];
     const largest=names.length && items.find(item=>item.id===largestId);
     by("draftFileNames").textContent=largest?.name || "";
-    by("draftFileOthers").textContent=largest ? largestShare+" of file tokens" : "";
-    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost" : "draftFileCost draftFileNames draftFileOthers");
-    toggle.title = [label,...names].join("\n");
+    const others=by("draftFileOthers");
+    others.replaceChildren();
+    if (largest) {
+      const units=document.createElement("span");
+      units.textContent=" of file tokens";
+      others.append(largestShare,units);
+    }
+    toggle.setAttribute("aria-describedby","draftFileCost draftFileNames draftFileOthers");
+    let cost="";
+    if (pastes && (Number.isFinite(fileTokens) || !total)) {
+      const pasted=[...excerpts.children].reduce((sum,item)=>sum+Number(item.dataset.tokens || 0),0);
+      cost="≈"+((fileTokens || 0)+pasted).toLocaleString()+" tokens · "+(total ? "files + pastes" : "pasted text");
+      estimate.textContent="· "+cost;
+      estimate.title="Pasted text ≈"+pasted.toLocaleString()+" tokens (4 bytes per token). Excludes conversation history.";
+    } else {
+      estimate.replaceChildren();
+      estimate.removeAttribute("title");
+      if (Number.isFinite(fileTokens) && total) {
+        const unit=document.createElement("span");
+        unit.textContent="file ";
+        estimate.append("· ≈"+fileTokens.toLocaleString()+" ",unit,"tokens");
+      }
+    }
+    toggle.title = [label,cost,...names.map(name=>name===largest?.name ? name+" · "+others.textContent : name)].filter(Boolean).join("\n");
+    if (largest) toggle.dataset.hint=largest.name+" · "+others.textContent;
+    else delete toggle.dataset.hint;
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
     toggle.setAttribute("aria-expanded",String(expanded));
@@ -390,11 +408,12 @@ function draftItemDisclosure(by) {
     update(key,next) {
       if (draft!==key) { draft=key; expanded=false; }
       items=next;
-      largestId=undefined;
+      largestId=fileTokens=undefined;
       render();
     },
-    setLargest(id,share) {
-      if (id===largestId && share===largestShare) return;
+    setLargest(tokens,id,share) {
+      if (id===largestId && share===largestShare && tokens===fileTokens) return;
+      fileTokens=tokens;
       largestId=id;
       largestShare=share;
       render();
@@ -552,6 +571,7 @@ function attachmentSavings(by) {
   toggle.onclick=()=>{
     excerpt.hidden=!excerpt.hidden;
     toggle.setAttribute("aria-expanded",String(!excerpt.hidden));
+    start.oninput?.();
   };
   panel.ontoggle=()=>{
     box.classList.toggle("trimming",panel.open);
@@ -619,18 +639,46 @@ function attachmentSavings(by) {
     start.value=start.min=end.min=first;
     end.value=end.max=start.max=last;
     const full=tokens(text), keep=by("keepAttachmentRange"), tray=by("keptAttachmentRanges");
-    let keptRanges=[];
+    let keptRanges=[], editing;
+    const cancel=by("cancelRangeAdjustment"), jumps=by("excerptJumps"), legend=by("rangeLegend");
+    cancel.hidden=jumps.hidden=legend.hidden=true;
+    keep.textContent="Keep range";
+    function finishEdit(updated) {
+      const {ranges,previous}=editing;
+      editing=undefined;
+      keep.textContent="Keep range";
+      cancel.hidden=true;
+      [start.value,end.value]=previous;
+      displayKept(updated || ranges);
+      start.oninput();
+      start.focus();
+    }
+    cancel.onclick=()=>finishEdit();
     function displayKept(ranges) {
       keptRanges=ranges;
       tray.hidden=!ranges.length;
       tray.replaceChildren(...ranges.map(([a,b],i)=>{
-        const remove=document.createElement("button");
-        remove.type="button";
-        remove.className="side-small";
-        remove.textContent=a+"–"+b+" ×";
-        remove.title="Stop keeping lines "+a+"–"+b;
-        remove.onclick=()=>{displayKept(ranges.filter((_,n)=>n!==i));start.oninput();};
-        return remove;
+        const remove=document.createElement("button"), edit=document.createElement("button"), group=document.createElement("span");
+        const label=a+"–"+b;
+        remove.type=edit.type="button";
+        remove.className=edit.className="side-small";
+        edit.textContent="Edit "+label;
+        remove.textContent="×";
+        remove.setAttribute("aria-label",remove.title="Remove lines "+label);
+        const others=()=>ranges.filter((_,n)=>n!==i);
+        edit.disabled=remove.disabled=!!editing;
+        remove.onclick=()=>{displayKept(others());start.oninput();};
+        edit.onclick=()=>{
+          editing={ranges,previous:[start.value,end.value]};
+          displayKept(others());
+          start.value=a;end.value=b;
+          keep.textContent="Update range";
+          cancel.hidden=false;
+          start.oninput();
+          start.focus();
+        };
+        group.append(edit,remove);
+        return group;
       }));
     }
     const id=by("pendingAttachments").value;
@@ -646,7 +694,7 @@ function attachmentSavings(by) {
     remember=()=>{
       const closed=!by("attachmentsDialog").open;
       if (closed && !keptRanges.length && start.valueAsNumber===first && end.valueAsNumber===last) return remembered.delete(id);
-      remembered.set(id,{ranges:keptRanges,start:start.value,end:end.value,combine:combine.checked,open:panel.open,
+      remembered.set(id,{ranges:editing?.ranges || keptRanges,start:editing?.previous[0] ?? start.value,end:editing?.previous[1] ?? end.value,combine:combine.checked,open:panel.open,
         closed,query:query.value,context:padding.value});
     };
     by("resumeTrim").onclick=()=>{
@@ -661,6 +709,7 @@ function attachmentSavings(by) {
     };
     by("resetTrim").onclick=()=>{
       remembered.delete(id);
+      if (editing) finishEdit();
       pending.hidden=true;
       start.value=first;
       end.value=last;
@@ -671,6 +720,7 @@ function attachmentSavings(by) {
       start.focus();
     };
     keep.onclick=()=>{
+      if (editing) return finishEdit(JSON.parse(panel.dataset.ranges));
       displayKept(JSON.parse(panel.dataset.ranges));
       start.oninput();
       (by("attachmentFind").hidden ? start : by("attachmentQuery")).select();
@@ -680,7 +730,8 @@ function attachmentSavings(by) {
       toggle.disabled=apply.disabled=keep.disabled=true;
       apply.textContent="Apply selected lines";
       repair.hidden=jump.hidden=offer.hidden=true;
-      box.style.removeProperty("--kept-lines");
+      box.style.removeProperty("--range-tints");
+      jumps.hidden=legend.hidden=true;
       excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
@@ -720,7 +771,7 @@ function attachmentSavings(by) {
       const kept=combine.checked ? tokens(excerpt.textContent) : parts.reduce((sum,part)=>sum+tokens(part),0);
       panel.dataset.saved=String(full-kept);
       output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
-        (combine.checked ? " · 1 slot · text snapshot" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
+        (combine.checked ? " · 1 slot · text snapshot · File formatting added on attach" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
       if (location?.excerptParts)
         output.textContent+=" · Source lines "+spans.map(part=>part.source.join("–")).join(", ");
       if (parts[0]===text || excerpt.textContent===text) return;
@@ -738,8 +789,33 @@ function attachmentSavings(by) {
       apply.textContent=combine.checked ? "Apply combined excerpt" : "Apply selected lines";
       keep.disabled=ranges.length===8 || JSON.stringify(keptRanges)===panel.dataset.ranges;
       apply.disabled=false;
-      box.style.setProperty("--first-kept",a-first);
-      box.style.setProperty("--kept-lines",b-a+1);
+      if (editing) {keep.disabled=false;apply.disabled=true;}
+      const stops=[...new Set([a,b+1,...keptRanges.flatMap(([l,h])=>[l,h+1])])].sort((x,y)=>x-y);
+      const tints=[];
+      for (let i=0;i<stops.length-1;i++) {
+        const lo=stops[i], active=lo>=a && lo<=b, kept=keptRanges.some(([l,h])=>l<=lo && lo<=h);
+        if (!active && !kept) continue;
+        const color=active ? (kept ? "--range-both" : "--range-active") : "--range-kept";
+        tints.push("linear-gradient(var("+color+") 0 0) 0 "+(lo-first)+"lh/100% "+(stops[i+1]-lo)+"lh no-repeat");
+      }
+      box.style.setProperty("--range-tints",tints.join(","));
+      legend.hidden=!keptRanges.length;
+      jumps.hidden=excerpt.hidden || spans.length<2;
+      if (!jumps.hidden) {
+        const reveal=index=>{
+          const offset=parts.slice(0,index).reduce((n,part)=>n+2+(part.match(/\r\n?|\n/g) || []).length,0);
+          excerpt.scrollTop=offset*Number.parseFloat(getComputedStyle(excerpt).lineHeight);
+          box.scrollTop=(spans[index].lo-first)*Number.parseFloat(getComputedStyle(pre).lineHeight);
+        };
+        jumps.replaceChildren(...spans.map(({source},i)=>{
+          const button=document.createElement("button");
+          button.type="button";
+          button.textContent="View "+source.join("–");
+          button.onclick=()=>reveal(i);
+          return button;
+        }));
+        reveal(Math.max(0,spans.findIndex(({lo,hi})=>a<=hi && b>=lo)));
+      }
       const height=Number.parseFloat(getComputedStyle(pre).lineHeight);
       if (height && ((a-first)*height<box.scrollTop || (a-first+1)*height>box.scrollTop+box.clientHeight))
         box.scrollTop=Math.max(0,(a-first-1)*height);
@@ -788,7 +864,7 @@ function createAttachmentChips(by, post, review) {
     const options=Array.from(picker.options);
     for (let step=1;step<options.length;step++) {
       const {value}=options[(picker.selectedIndex+step)%options.length];
-      if (chipFor(value)?.dataset.sourceWarning) {
+      if (chipFor(value)?.dataset.sourceWarning && chipFor(value).dataset.sourceKey!==chipFor(picker.value)?.dataset.sourceKey) {
         if (advancing) continueComparison={id:value,compare:!by("attachmentOnDisk").hidden};
         return value;
       }
@@ -845,9 +921,12 @@ function createAttachmentChips(by, post, review) {
     const changed=list.querySelectorAll('[data-source-warning="changed"]');
     const unavailable=list.querySelectorAll('[data-source-warning="unavailable"]');
     const first=changed[0] || unavailable[0];
+    const sources=new Set([...unavailable].map(chip=>chip.dataset.sourceKey)).size;
     const message=[
       changed.length && (changed.length===1 ? "1 attachment changed" : changed.length+" attachments changed"),
-      unavailable.length && (unavailable.length===1 ? "1 source unavailable" : unavailable.length+" sources unavailable")
+      unavailable.length && (sources<unavailable.length ?
+        (sources===1 ? "1 file" : sources+" files")+" unavailable · "+unavailable.length+" excerpts" :
+        unavailable.length===1 ? "1 source unavailable" : unavailable.length+" sources unavailable")
     ].filter(Boolean).join(" · ");
     const count=by("attachmentWarningCount");
     if (count.textContent!==message) count.textContent=message;
@@ -865,7 +944,8 @@ function createAttachmentChips(by, post, review) {
   function clearShare() {
     for (const open of list.querySelectorAll(".attachment-open[data-share]")) {
       delete open.dataset.share;
-      open.querySelector(".file-scale")?.remove();
+      open.querySelector(".attachment-tokens")?.removeAttribute("title");
+      open.querySelector(".file-share")?.remove();
       describeAttachment(open);
     }
   }
@@ -1080,19 +1160,37 @@ function createAttachmentChips(by, post, review) {
       return;
     }
     if (result?.group) {
-      const status=by("attachmentSourceStatus"), {rows,token}=result.group;
-      const related=document.createElement("button");
-      related.type="button";
-      related.className="side-small";
-      related.textContent=(candidate?"Relink ":"Follow ")+rows.filter(row=>row.to).length+" exact matches";
-      related.onclick=()=>{
-        related.disabled=true;
-        post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
-          ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
-      };
-      if (rows.some(row=>row.related)) status.append(" · Matched a repeated value using its companion on the same line.");
-      status.append(" · "+rows.map(({from,end,to})=>from+"–"+end+
-        (to ? candidate?" exact":" → "+to+"–"+(to+end-from) : " needs review")).join(", ")+" ",related);
+      const status=by("attachmentSourceStatus"), {paired,choices}=result.group;
+      if (paired) status.append(" · Keep excerpts from the same line together.");
+      else if (choices.length>1) status.append(" · Choose a destination from the matching lines.");
+      for (const {kind,rows,token} of choices) {
+        const card=document.createElement("span"), related=document.createElement("button");
+        card.className="source-destinations";
+        related.type="button";
+        related.className="side-small";
+        related.textContent=kind==="Keep" ? "Keep originals" : kind==="Update" ?
+          "Update "+rows.length+(rows.length===1?" excerpt":" excerpts")+" at line "+rows[0].to :
+          kind+" "+rows.length+" exact matches";
+        related.onclick=()=>{
+          related.disabled=true;
+          post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
+            ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
+        };
+        if (rows.some(row=>row.related)) card.append("Matched a repeated value using its companion on the same line.");
+        for (const {from,to,end,start,stop,preview} of rows) {
+          const code=document.createElement("code");
+          code.append(from+" → "+to+(end>from?"–"+(to+end-from):"")+"  ");
+          if (preview) {
+            const {text,offset}=preview, mark=document.createElement("mark");
+            const low=start-offset,high=end===from && stop!==undefined ? stop-offset : text.length;
+            mark.textContent=text.slice(low,high);
+            code.append(offset?"…":"",text.slice(0,low),mark,text.slice(high),text.length===4096?"…":"");
+          }
+          card.append(code);
+        }
+        card.append(related);
+        status.append(card);
+      }
     }
     if (!changed) return;
     if (refresh || candidate) showComparison(true);
@@ -1120,7 +1218,7 @@ function createAttachmentChips(by, post, review) {
           path:candidate||selected.path,line:Math.max(1,selected.startLine-3),endLine:selected.endLine+3}}));
       };
       status.append(" · Compared lines "+selected.startLine+"–"+selected.endLine+" ",context);
-      if (!candidate && !selected.excerptParts && selected.path) {
+      if (!candidate && !result.group?.paired && !selected.excerptParts && selected.path) {
         const version=findVersion;
         document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path:selected.path,
           repository:selected.repository,line:selected.startLine,startColumn:selected.startColumn,endColumn:selected.endColumn,
@@ -1249,6 +1347,7 @@ function createAttachmentChips(by, post, review) {
     for (const {target} of entries) fitChip(target);
   });
   function labelChip(chip,item,diff) {
+    chip.dataset.sourceKey=item.sourceKey || item.id;
     const missing = item.kind==="missing";
     const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
     open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -1269,6 +1368,17 @@ function createAttachmentChips(by, post, review) {
       details.textContent=diff.label.slice(diff.filename.length);
       name.replaceChildren(file,details);
       open.dataset.path=diff.path;
+      return;
+    }
+    delete open.dataset.snapshot;
+    if (item.snapshotRanges?.length) {
+      const summary=item.snapshotRanges.length+" ranges · snapshot";
+      name.textContent=item.name.replace(/ · excerpts$/,"")+" · "+summary;
+      const info=name.textContent+" · "+item.snapshotRanges.map(pair=>pair.join("–")).join(", ")+" · Disk edits are not followed";
+      open.dataset.hint=info;
+      open.dataset.snapshot="";
+      open.setAttribute("aria-label","Preview "+info);
+      describeAttachment(open,info);
       return;
     }
     const displayName=item.excerpt?.name || item.name;
@@ -1293,7 +1403,10 @@ function createAttachmentChips(by, post, review) {
     if (item.kind==="selection") {
       const columns=item.columns ? " · cols "+item.columns.first+"–"+(item.columns.last??"end") : "";
       chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length)+columns;
-      open.dataset.hint+=columns;
+      if (columns && item.excerptLabel) name.textContent=item.excerptLabel;
+      const label=columns && item.excerptLabel ? " · "+item.excerptLabel : "";
+      open.dataset.hint+=columns+label;
+      open.setAttribute("aria-label","Preview "+item.label+columns+label);
       if (columns && !chip.dataset.sourceWarning) describeAttachment(open,(path || item.name)+columns);
     }
   }
@@ -1335,7 +1448,7 @@ function createAttachmentChips(by, post, review) {
     savings.prune(items);
     const annotations=items.filter(item=>item.annotationComment), reviewAnnotations=by("reviewAnnotations"), group=by("annotationBatch");
     if (group.open) group.close();
-    reviewAnnotations.hidden=annotations.length<2;
+    reviewAnnotations.hidden=!annotations.length;
     reviewAnnotations.textContent="Review "+annotations.length+" image comments";
     reviewAnnotations.onclick=()=>{
       const choices=by("annotationChoices"), convert=by("convertAnnotations");
@@ -1348,6 +1461,20 @@ function createAttachmentChips(by, post, review) {
         note.textContent=item.name+" · "+item.annotationComment;
         label.append(box,note);
         choices.append(label);
+        const detail={id:item.id};
+        document.dispatchEvent(new CustomEvent("capture-draft",{detail}));
+        if (detail.draft) {
+          const {comment,name}=detail.draft, field=document.createElement("select");
+          field.setAttribute("aria-label","Comment to use for "+item.name);
+          field.add(new Option("Original · "+item.annotationComment,"original"));
+          field.add(new Option("Paused edit · "+comment,"draft"));
+          field.options[1].disabled=!comment.trim();
+          const block=document.createElement("div");
+          block.append("Paused edit · "+comment,field);
+          choices.append(block);
+          box.onchange=()=>{field.disabled=!box.checked;};
+          box.pendingComment=()=>field.value==="draft"?{id:item.id,comment,name}:undefined;
+        }
       }
       const selected=()=>Array.from(choices.querySelectorAll("input:checked"),box=>box.value);
       choices.onchange=()=>{
@@ -1359,7 +1486,8 @@ function createAttachmentChips(by, post, review) {
       choices.onchange();
       convert.onclick=()=>{
         group.close();
-        post("keepAnnotationText",{draftKey,ids:selected()});
+        const edits=[...choices.querySelectorAll("input:checked")].map(box=>box.pendingComment?.()).filter(Boolean);
+        post("keepAnnotationText",{draftKey,ids:selected(),edits});
       };
       by("cancelAnnotationBatch").onclick=()=>group.close();
       group.showModal();
@@ -1382,7 +1510,7 @@ function createAttachmentChips(by, post, review) {
     const safeName=filename && /^[\p{L}\p{N}_.-]{1,96}$/u.test(filename);
     if (!diffNames.size) delete starter.change;
     else if (diffNames.size>1) starter.change="Review the attached changes and suggest a focused test.";
-    else starter.change="Review the attached change"+(safeName ? " in "+filename : "")+" and suggest a focused test.";
+    else starter.change=(safeName ? "Review the change in "+filename : "Review the attached change")+" and suggest a test.";
     if (safeName) starter.changeFilename=filename;
     else delete starter.changeFilename;
     const previous = [...list.children];
@@ -1407,7 +1535,7 @@ function createAttachmentChips(by, post, review) {
     summary.textContent="Earlier updates ("+(undoHistory.length-1)+")";
     history.append(summary);
     for (const item of items) {
-      chipFor(item.id).toggleAttribute("data-updated",!!item.updated);
+      chipFor(item.id).toggleAttribute("data-updated",!!(item.updated || item.groupUpdated));
     }
     for (const item of undoHistory) {
       const undo=document.createElement("button"), dismiss=document.createElement("button");
@@ -1500,37 +1628,29 @@ function createAttachmentChips(by, post, review) {
         known++;
         if (tokens>max) {largest=chip; max=tokens;}
       }
-      const text=by("draftFileCost");
       const complete=known===list.childElementCount;
-      text.replaceChildren();
-      if (complete && largest) {
-        const unit=document.createElement("span");
-        unit.textContent="file ";
-        text.append("· ≈"+total.toLocaleString()+" ",unit,"tokens");
-      }
       if (total && known>1) for (const chip of list.children) {
         const tokens=costs.get(chip.dataset.id);
         if (!Number.isFinite(tokens) || tokens<0) continue;
         const cost=chip.querySelector(".attachment-tokens");
         const percent=100*tokens/total;
         const share=Math.round(percent)+"%";
-        const mark=document.createElement("span");
-        mark.className="file-scale";
+        const title=share+" of "+(complete ? "" : "known ")+"file tokens";
+        cost.title=title;
         if (chip===largest) {
-          mark.classList.add("file-share");
+          const mark=document.createElement("span");
+          mark.className="file-share";
           mark.textContent=share;
+          mark.title=title;
+          mark.setAttribute("aria-hidden","true");
+          cost.prepend(mark);
         }
-        // Keep a positive contribution visible even below one pixel.
-        mark.style.setProperty("--file-share",tokens ? "max(1px, "+percent+"%)" : "0%");
-        mark.title=share+" of "+(complete ? "" : "known ")+"file tokens";
-        mark.setAttribute("aria-hidden","true");
-        cost.prepend(mark);
         const open=cost.parentElement;
-        open.dataset.share=mark.title;
+        open.dataset.share=title;
         describeAttachment(open);
       }
-      if (complete && total && max>total/2) disclosure.setLargest(largest.dataset.id,Math.round(100*max/total)+"%");
-      else disclosure.setLargest();
+      if (complete && total && max>total/2) disclosure.setLargest(total,largest.dataset.id,Math.round(100*max/total)+"%");
+      else disclosure.setLargest(complete ? total : undefined);
     },
     annotationText(id,caption) {
       const offer=by("keepAnnotation");
@@ -1761,7 +1881,10 @@ function setupScheduleLayout(by) {
   const guidance = body.querySelector(".schedule-guidance");
   guidance.append(dialog.querySelector(":scope > p"));
   body.append(by("scheduleRecurrence"),by("scheduleTimeScope").parentElement,by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
-  actions.prepend(by("discardScheduleDraft"),by("cancelScheduleEdit"));
+  const filesKept=document.createElement("small");
+  filesKept.id="scheduleFilesKept";
+  filesKept.hidden=true;
+  actions.prepend(filesKept,by("discardScheduleDraft"),by("cancelScheduleEdit"));
   actions.append(by("saveSchedule"));
   existing.append(guidance.cloneNode(true),by("cancelSchedule"),by("editSchedule"));
   form.replaceChildren(body,actions);
@@ -1802,7 +1925,9 @@ function setupWorkflowDialogs(by) {
   by("jobCommand").placeholder="e.g. node";
   by("jobCommand").setAttribute("aria-required","true");
   by("jobCommand").closest("label").firstChild.textContent="Program (required) ";
-  location.prepend(by("jobCommand").closest("label"),by("addJobArg"),by("jobArgs"));
+  const fullCommand=by("jobLongEdit");
+  fullCommand.querySelector("summary").textContent="Edit full command";
+  location.prepend(by("jobCommand").closest("label"),by("addJobArg"),fullCommand,by("jobArgs"));
   by("jobFolder").setAttribute("aria-describedby","jobWorkspacePath jobFolderError");
   by("jobFolder").before(jobs.querySelector("#jobWorkspaceName"));
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
@@ -1926,7 +2051,7 @@ function setupPermissionLayout(by) {
   const counts=document.createElement("span");
   counts.id="permissionCount";
   fields.querySelector("legend").replaceChildren(counts);
-  by("permissionFullLabel").textContent="Allow every action";
+  by("permissionFullLabel").textContent="Set all to Auto";
   // Keep the original inputs as the Auto values consumed by the shared permission controller.
   for (const label of fields.querySelectorAll("label:not(.permission-master)")) {
     const auto = label.querySelector("input"), ask = document.createElement("input");
@@ -1951,9 +2076,11 @@ function setupPermissionLayout(by) {
   const presets=document.createElement("div");
   presets.id="permissionPresets";
   presets.setAttribute("role","group");
-  presets.setAttribute("aria-label","Approval presets");
+  const scope=document.createElement("small");
+  scope.id="permissionBulkScope";
+  presets.setAttribute("aria-labelledby",scope.id);
   presets.append(master);
-  fields.querySelector("legend").after(presets);
+  fields.querySelector("legend").after(scope,presets);
   const review=document.createElement("div");
   review.id="permissionReview";
   review.hidden=true;
@@ -2196,7 +2323,7 @@ function setupPermissionLayout(by) {
     field.after(error);
     field.setAttribute("aria-describedby",[(field.getAttribute("aria-describedby") || ""),error.id].join(" ").trim());
   }
-  by("adoPatEnv").previousElementSibling.append(patHint);
+  by("adoAuth").closest(".ado-field").before(patHint);
   save.setAttribute("aria-describedby",needed.id);
   by("adoDefaults").open=false;
   by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
@@ -2223,7 +2350,10 @@ function setupPermissionLayout(by) {
   receipt.id="reportSavedLink";inspect.id="reportHiddenSelection";
   receipt.onclick=()=>by("openLocalReport").click();
   reportFooter.prepend(inspect,receipt);
-  reportFooter.append(by("saveLocalReport"));
+  const nextSave=document.createElement("span");
+  nextSave.id="reportNextSave";
+  nextSave.setAttribute("role","status");
+  reportFooter.append(nextSave,by("saveLocalReport"));
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
@@ -2233,6 +2363,9 @@ function setupPermissionLayout(by) {
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
   const summaryActions=usageDialog.querySelector(".usage-exports"), summaryToggle=by("summaryToggle"), summaryMenu=by("summaryMenu");
+  by("copySummary").textContent="Copy whole conversation summary";
+  by("copySummary").after(by("copyMatchingCalls"));
+  by("inferenceFailure").append(" ",by("copyFailure"));
   const compactUsage=matchMedia("(max-width: 650px)");
   by("saveSummary").textContent="Export summary (Markdown)";
   function fitSummaryActions() {
@@ -2278,7 +2411,14 @@ function setupPermissionLayout(by) {
   new ResizeObserver(()=>{
     usageDialog.style.setProperty("--call-nav-height",navigation.offsetHeight+"px");
   }).observe(navigation);
-  historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
+  historyHeader.after(by("matchingUsage"),by("usageCauses"),by("exportCallOptions"));
+  historyHeader.before(by("interveningCalls"));
+  historyDetails.querySelector("summary").after(by("usageOverviewBack"));
+  by("usageOverviewBack").onclick=()=>{
+    historyDetails.open=false;
+    usageBody.scrollTop=0;
+    by("closeInsights").focus({preventScroll:true});
+  };
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
   // Only repair a clipped meter after changing layout. Never snap a user's scroll.
   function alignHistory() {
@@ -2388,7 +2528,7 @@ function setupPermissionLayout(by) {
   const callDetails=document.createElement("div");
   callDetails.className="call-details";
   by("inferenceDetails").before(callDetails);
-  callDetails.append(by("selectedInference"),by("inferenceDetails"),by("inferenceMissing"));
+  callDetails.append(by("selectedInference"),by("inferenceFailure"),by("inferenceDetails"),by("inferenceMissing"));
   setupInferenceViewport(by);
   usageDetails.remove();
   function resetUsageView() {
@@ -2398,8 +2538,24 @@ function setupPermissionLayout(by) {
   }
   resetUsageView();
   // A queued close event can arrive after the next visit has already opened.
+  const expandedHistories=new Set();
+  const api = window.codefactory;
+  let usageChat;
+  window.codefactory.onMessage(message=>{
+    if (message.type==="location") usageChat=message.draftKey;
+  });
   usageDialog.addEventListener("beforetoggle",event=>{
-    if (event.newState==="closed") resetUsageView();
+    if (event.newState==="closed") {
+      if (usageChat && historyDetails.open) expandedHistories.add(usageChat);
+      else expandedHistories.delete(usageChat);
+      resetUsageView();
+    } else if (expandedHistories.has(usageChat)) {
+      historyDetails.open=true;
+      requestAnimationFrame(()=>{
+        if (usageDialog.open && historyDetails.open && !budgetSection.open)
+          (by("inferenceFailure").hidden ? historyDetails : by("inferenceFailure")).scrollIntoView({block:"center"});
+      });
+    }
   });
   by("setup").addEventListener("click", () => settings.close());
   // Swap native dialogs rather than nesting them. Detail dialogs keep their
@@ -2441,15 +2597,50 @@ function setupPermissionLayout(by) {
       destination=null;
     });
   }
-  const api = window.codefactory;
   const removalDialog = by("chatRemovalDialog");
   let removalRequest;
   function finishRemoval(choice) {
     const request = removalRequest;
     removalRequest = undefined;
     removalDialog.close();
+    if (request?.resolve) {request.resolve(choice);return;}
     if (request) api.postMessage({type:"resolveChatRemoval",conversationKey:request.conversationKey,ticket:request.ticket,choice});
   }
+  let sidebarDecision,removalDraftKey;
+  const removalAttachments=new Set();
+  function showRemovalDetail(preview,draft,hasDraft) {
+    const details=by("chatRemovalDraft");
+    details.hidden=!hasDraft;
+    details.open=false;
+    details.querySelector("p").textContent=draft || "Review attachments and queued messages in the chat before deleting.";
+    by("chatRemovalDetail").textContent=[preview?.project,preview?.turns?.[0]?.prompt,preview?.key?.split(".").at(-1)?.slice(0,8),
+      hasDraft ? "Unsent draft" : "No unsent draft in this tab"].filter(Boolean).join(" · ");
+  }
+  function removalText(key) {
+    if (key===removalDraftKey) return by("prompt").value;
+    return (api.secondary ? sessionStorage : localStorage).getItem("codefactory.draft."+key) || "";
+  }
+  window.confirmSidebarRemoval=async (preview,session,choice)=>{
+    if (removalRequest || document.querySelector("dialog[open]")) return false;
+    const text=removalText(preview.key);
+    by("chatRemovalTitle").textContent=session.title || "Untitled conversation";
+    const archive=choice==="archive";
+    by("chatRemovalHeading").textContent=archive ? "Archive this conversation?" : "Delete this conversation?";
+    removalDialog.querySelector('[value="delete"]').hidden=archive;
+    removalDialog.querySelector('[value="archive"]').hidden=!archive;
+    by("chatRemovalHelp").textContent=archive ? "Restore an archived conversation from Archived chats." :
+      "Deleting permanently removes this conversation and its draft.";
+    showRemovalDetail(preview,text,!!(text || removalAttachments.has(preview.key) || session.hasDraft || session.draftTab || session.firstDraft));
+    const accepted=await new Promise(resolve=>{
+      removalRequest={resolve};
+      removalDialog.showModal();
+    });
+    if (accepted!==choice) return false;
+    // The host issues its one-use removal ticket only once it owns the selected
+    // session. Reuse this explicit decision only for this exact navigation.
+    sidebarDecision={nonce:crypto.randomUUID(),choice,text,key:preview.key,expires:Date.now()+10000};
+    return sidebarDecision.nonce;
+  };
   removalDialog.querySelector("form").onsubmit = event => {
     event.preventDefault();
     finishRemoval(event.submitter?.value || "cancel");
@@ -2671,7 +2862,21 @@ function setupPermissionLayout(by) {
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
+    if (message.type==="location") removalDraftKey=message.draftKey;
+    if (message.type==="attached" || message.type==="deletedChatDraft") {
+      if (message.items?.length) removalAttachments.add(message.draftKey);
+      else removalAttachments.delete(message.draftKey);
+    }
     if (message.type === "chooseChatRemoval") {
+      const pending=sidebarDecision;
+      sidebarDecision=undefined;
+      const text=removalDraftKey && removalText(removalDraftKey);
+      if (pending && pending.nonce===message.removalDecision && pending.key===removalDraftKey && pending.choice===message.choice && pending.expires>=Date.now() && pending.text===text) {
+        api.postMessage({type:"resolveChatRemoval",conversationKey:message.conversationKey,ticket:message.ticket,choice:message.choice});
+        return;
+      }
+      const identity={key:removalDraftKey,turns:[{prompt:by("chat").querySelector(".user .turn-body")?.innerText.slice(0,220)}]};
+      showRemovalDetail(identity,text,!!(text || removalAttachments.has(removalDraftKey)));
       removalRequest = message;
       by("chatRemovalTitle").textContent = message.title;
       const archive = message.choice !== "delete", remove = message.choice !== "archive";
@@ -2685,6 +2890,7 @@ function setupPermissionLayout(by) {
       if (!removalDialog.open) removalDialog.showModal();
     } else if (removalDialog.open && (message.type === "clear" ||
         (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {
+      removalRequest?.resolve?.("cancel");
       removalRequest = undefined;
       removalDialog.close();
     }
@@ -2804,9 +3010,19 @@ function setupPermissionLayout(by) {
   prompt.addEventListener("scroll",showDraftEdge);
   prompt.addEventListener("input",showDraftEdge);
   const suggestion=by("suggestionText"), reveal=by("expandSuggestion");
+  function indicateInsertion() {
+    const offered=suggestion.textContent;
+    if (!offered || prompt.value || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    requestAnimationFrame(()=>{
+      if (prompt.value===offered)
+        editor.animate([{boxShadow:"inset 3px 0 var(--accent)"},{boxShadow:"inset 3px 0 transparent"}],900);
+    });
+  }
+  by("useFollowup").addEventListener("click",indicateInsertion,{capture:true});
+  prompt.addEventListener("keydown",event=>{ if (event.key==="Tab") indicateInsertion(); },{capture:true});
   const short=matchMedia("(max-height:680px)");
   function fitSuggestion() {
-    const compact=short.matches && !!suggestion.clientWidth && !suggestion.closest(".new-conversation");
+    const compact=(short.matches || by("composer").clientWidth < 430) && !!suggestion.clientWidth && !suggestion.closest(".new-conversation");
     const expanded=compact && reveal.ariaExpanded==="true";
     reveal.ariaExpanded=String(expanded);
     reveal.ariaLabel=reveal.title=expanded ? "Collapse suggestion" : "Expand suggestion";
@@ -2830,6 +3046,12 @@ function setupPermissionLayout(by) {
     if (insert.parentElement!==container)
       container.insertBefore(insert,narrow ? by("improveWithPastes") : expand);
   }).observe(editor);
+  const improve = by("improve");
+  new ResizeObserver(([entry])=>{
+    const compact=entry.contentRect.width < 350;
+    if (compact && improve.parentElement!==by("writingMenu")) by("writingMenu").prepend(improve);
+    if (!compact && improve.parentElement===by("writingMenu")) by("writingTools").before(improve);
+  }).observe(by("composer"));
   function expandEditor(expanded,focus=true) {
     if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
     expand.setAttribute("aria-expanded",String(expanded));
@@ -2913,8 +3135,9 @@ function setupPermissionLayout(by) {
       catch { message="Copy failed"; }
       if (value!==getValue()) return;
       feedback.textContent=message;
+      feedback.toggleAttribute("data-feedback",true);
       clearTimeout(timer);
-      timer=setTimeout(()=>{feedback.textContent=initial;},1800);
+      timer=setTimeout(()=>{feedback.textContent=initial;feedback.removeAttribute("data-feedback");},1800);
     };
   }
   bindCopy(document.getElementById("copyConversationId"),()=>document.getElementById("conversationRef").title,
@@ -3049,7 +3272,12 @@ function setupPermissionLayout(by) {
     reason.textContent = tab ? tab.closeBlock==="Current tab" ? "Enter · Return to chat" :
       tab.closeBlock==="Unsent draft" ? "Enter · Resume draft" : tab.closeBlock || "" :
       choice && !choice.hasAttribute("data-closed") ? "Close in its own window" : "";
-    reason.hidden=!reason.textContent;
+    const activate=document.getElementById("activateTabChoice");
+    activate.hidden=!choice;
+    activate.textContent=choice?.hasAttribute("data-closed") ? "Reopen chat" :
+      tab?.closeBlock==="Current tab" ? "Return to chat" : tab?.closeBlock==="Unsent draft" ? "Resume draft" : "Switch to chat";
+    activate.onclick=()=>choice?.click();
+    reason.hidden=!reason.textContent || reason.textContent.startsWith("Enter ·");
     closeSelected.title=closeSelected.hidden ? "" : "Close “"+tab.title+"” without switching chats.";
     if (!choice) return query.removeAttribute("aria-activedescendant");
     choice.setAttribute("aria-selected","true");
@@ -3069,8 +3297,11 @@ function setupPermissionLayout(by) {
     filters.hidden=!show;
     filterToggle.setAttribute("aria-expanded",String(show));
   }
-  filterToggle.onclick=()=>showFilters(filters.hidden);
+  let filtersExpanded=false;
+  filterToggle.onclick=()=>showFilters(filtersExpanded=filters.hidden);
   function updateFilterChips() {
+    const activeCount=Number(!!states.value)+Number(!!windows.value);
+    filterToggle.textContent=activeCount ? "Filters ("+activeCount+")" : "Filters";
     const chips=document.getElementById("tabAppliedFilters");
     // Keep a focused chip connected as background tabs publish their state.
     for (const select of [windows,states]) {
@@ -3168,7 +3399,7 @@ function setupPermissionLayout(by) {
     cleanup.hidden=!eligible;
     const reviewable=local.filter(({tab})=>needsReview(tab));
     reviewMatches.hidden=eligible>0 || !reviewable.length;
-    reviewMatches.textContent="Review all matches ("+reviewable.length+")";
+    reviewMatches.textContent="Review "+reviewable.length+(reviewable.length===1 ? " chat" : " chats");
     reviewMatches.onclick=()=>{
       switcher.close();
       document.dispatchEvent(new CustomEvent("review-matching-tabs",{detail:reviewable.map(({tab})=>tab)}));
@@ -3288,7 +3519,7 @@ function setupPermissionLayout(by) {
   windows.onchange=states.onchange=renderChoices;
   showTabs.onclick = () => {
     windows.value=states.value="";
-    showFilters(false);
+    showFilters(filtersExpanded);
     query.value = "";
     query.removeAttribute("aria-activedescendant");
     switcher.showModal();
@@ -3551,7 +3782,10 @@ function setupPermissionLayout(by) {
       if (["finished","ready","resumed","historyPage"].includes(message.type)) checkVisibleReply();
       return;
     }
-    const {tabs,current} = message;
+    const {current} = message;
+    const untitled=message.tabs.filter(tab=>!tab.sessionId && tab.title==="New conversation");
+    const tabs=message.tabs.map(tab=>!untitled.includes(tab) ? tab : {...tab,
+      title:untitled.length===1 ? "New chat" : "New chat "+(untitled.indexOf(tab)+1)});
     localTabs = tabs;
     for (let i=activity.length-1;i>=0;i--)
       if (activity[i]===message.active || !tabs.some(tab=>tab.id===activity[i])) activity.splice(i,1);

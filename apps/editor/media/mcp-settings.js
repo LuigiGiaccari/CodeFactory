@@ -53,9 +53,35 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       nameErrors.get(key).hidden=!bad;
       key.setAttribute("aria-invalid",String(bad));
     }
+    if(desktop) {
+      const decisions=by("envConflicts");
+      decisions.replaceChildren();
+      for(const name of duplicates) {
+        const all=[...env.children];
+        const peers=all.filter(row=>variableName(variableFields(row)[0])===name);
+        for(const row of peers) {
+          const [key,kind,value]=variableFields(row);
+          const source=kind.value==="env" ? "private value" : value.value || "host variable";
+          decisions.append(button("Keep "+key.value+" · "+source,()=>{
+            for(const other of peers) if(row!==other) other.remove();
+            const undo=button("Undo choice for "+name,()=>{
+              // Reinsert the original controls, including untouched saved references.
+              for(const peer of peers.slice().reverse()) if(peer!==row) {
+                const next=all.slice(all.indexOf(peer)+1).find(r=>r.parentElement===env);
+                env.insertBefore(peer,next||null);
+              }
+              undo.remove();markDuplicateNames();showDirty();key.focus();
+            });
+            by("mcpRemoved").append(undo);
+            markDuplicateNames();showDirty();key.focus();
+          }));
+        }
+      }
+    }
     return keys.findLast(key=>duplicates.has(variableName(key)));
   }
   env.addEventListener("input",markDuplicateNames);
+  env.addEventListener("change",markDuplicateNames);
   function formState() {
     return JSON.stringify([by("mcpName").value, by("mcpCommand").value, by("mcpTimeout").value, by("mcpEnabled").checked,
       Array.from(args.children, row => row.firstElementChild.value),
@@ -66,7 +92,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   const dirty = () => originalForm !== undefined && originalForm !== formState();
   const renameWarning="Enter the value again to rename a saved variable.";
-  const removedVariables=new Map();
+  let originalSources=new Map();
+  function configuredSources(server) {
+    const sources=new Map();
+    for(const source of ["env","envFrom"]) for(const name of Object.keys(server?.[source] || {}))
+      sources.set(variableName({value:name}),{source,name});
+    return sources;
+  }
   function showDirty() {
     if (desktop) {
       let missing=false;
@@ -156,7 +188,10 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     args.replaceChildren();
     env.replaceChildren();
     by("mcpRemoved")?.replaceChildren();
-    removedVariables.clear();
+    by("removedPair")?.replaceChildren();
+    by("envConflicts")?.replaceChildren();
+    if(desktop) by("effectiveServer").open=false;
+    originalSources.clear();
     editingName = undefined;
   }
   function clearTest() {
@@ -291,20 +326,36 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     by("mcpEmpty").hidden = servers.length !== 0;
     (focus || by("mcpAdd")).focus();
   }
+  function maskedArguments(values) {
+    const privateOption=/(?:password|passwd|secret|token|key|credential|auth|cookie|signature|bearer)/i;
+    return values.map((value,i)=>{
+      if(i && privateOption.test(values[i-1]) && /^-/.test(values[i-1]) && !values[i-1].includes("=")) return "••••";
+      if(privateOption.test(value.split("=")[0]) && value.includes("=")) return value.split("=")[0]+"=••••";
+      if(/^(?:sk-|gh[pousr]_|github_pat_|Bearer\s)|:\/\/[^/\s]*@|[?&]\S+=/i.test(value)) return "••••";
+      return value;
+    });
+  }
   function updateArguments() {
     const summary=by("mcpAssembled");
     if (!desktop || !summary?.querySelector) return;
     const rows=[...args.children];
     summary.hidden=!rows.length;
-    summary.querySelector("pre").textContent=[program.value,...rows.map(row=>row.firstElementChild.value)]
-      .map(value=>JSON.stringify(value)).join(" ");
     const values=rows.map(row=>row.firstElementChild.value);
+    const safe=maskedArguments(values), command=program.value.trim();
+    const executable=/\s/.test(command) && command.startsWith("-") || /\s-/.test(command) ? "Unsplit command" : maskedArguments([command])[0];
+    const assembled=[executable,...safe].map(value=>JSON.stringify(value)).join(" ");
+    summary.querySelector("pre").textContent=assembled;
+    const compact=by("effectiveServer");
+    compact.hidden=!command;
+    compact.querySelector("summary").textContent=[executable,safe[0] && !safe[0].startsWith("-") ? safe[0] : "",
+      values.length+(values.length===1?" argument":" arguments")].filter(Boolean).join(" · ");
+    compact.querySelector("pre").textContent=assembled;
     const pairs=new Set(argumentFlags(values).filter(f=>f.length===2).map(f=>f.index));
     rows.forEach((row,index)=>{
       const group=row.querySelector(".mcp-pair");
       group.hidden=!pairs.has(index);
       group.firstElementChild.disabled=!index;
-      group.lastElementChild.disabled=index+2>=rows.length || values[index+2]==="--";
+      group.children[1].disabled=index+2>=rows.length || values[index+2]==="--";
       row.querySelector(".arg-up").disabled=!index;
       row.querySelector(".arg-down").disabled=index===rows.length-1;
       row.firstElementChild.setAttribute("aria-label","Program argument "+(index+1));
@@ -351,6 +402,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
         showDirty();
         arg.focus();
       },up?"Move option and value up":"Move option and value down"));
+      group.append(button("Remove pair",()=>{
+        const rows=[...args.children], i=rows.indexOf(row), next=rows[i+1];
+        const values=rows.map(r=>r.firstElementChild.value);
+        if(!next || !argumentFlags(values).some(item=>item.index===i && item.length===2)) return;
+        const preview=maskedArguments(values).slice(i,i+2).map(s=>JSON.stringify(s)).join(" ");
+        confirmValue("Remove option and value?",preview+" · Arguments "+(i+1)+" and "+(i+2),"Remove pair",()=>{
+          changedArguments();row.remove();next.remove();
+          const slot=by("removedPair");
+          slot.replaceChildren(button("Undo removal · "+preview,()=>{
+            changedArguments();
+            const anchor=rows[i+2]?.parentElement===args ? rows[i+2] : args.children[i] || null;
+            args.insertBefore(row,anchor);args.insertBefore(next,anchor);
+            slot.replaceChildren();showDirty();arg.focus();
+          }));
+          showDirty();slot.firstElementChild.focus();
+        },arg);
+      }));
       row.append(group);
     }
     args.append(row);
@@ -359,7 +427,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   function addVariable(name = "", source = "envFrom", reference = "") {
     const row = document.createElement("div"), key = input("Variable name", name);
     const kind = document.createElement("select"), value = input("Value", "");
-    const storedLiteral = source === "env";
+    const storedLiteral = source === "env", originalReference=reference;
     row.className = "mcp-env-row";
     key.required = true;
     key.pattern = "[A-Za-z_][A-Za-z0-9_]*";
@@ -374,6 +442,8 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       value.value = literal ? "" : reference;
       value.setAttribute("aria-label",literal ? "Value" : "Host variable name");
       value.placeholder = literal ? (storedLiteral ? "Keep saved value" : "Value") : "Host variable name";
+      if(!literal) value.placeholder="e.g. HARBOR_TOKEN";
+      if(value.parentElement) value.parentElement.firstChild.textContent=literal ? "Value" : "Host variable name";
       value.required = !literal;
     }
     updateValue();
@@ -389,7 +459,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     };
     for (const [caption, control] of [["Variable name",key],["Value source",kind],["Value",value]]) {
       const label = document.createElement("label");
-      label.textContent = caption;
+      label.textContent = control===value && source==="envFrom" ? "Host variable name" : caption;
       label.append(control);
       row.append(label);
     }
@@ -411,12 +481,34 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       const next=row.nextElementSibling;
       row.remove();
       if(desktop && name && by("mcpRemoved")) {
-        const undo=button("Removed "+name+" · Undo",()=>{
+        const slot=document.createElement("span");
+        by("mcpRemoved").append(slot);
+        const description=kind=>kind==="env" ? "literal value" : "host reference";
+        const find=()=>[...env.children].find(r=>variableName(variableFields(r)[0])===variableName({value:name}));
+        const restore=()=>{
+          key.value=name;
+          if(source==="env") value.value="";
+          kind.value=source;
+          value.type=storedLiteral ? "password" : "text";
+          value.value=storedLiteral ? "" : originalReference;
+          value.required=!storedLiteral;
+          value.placeholder=storedLiteral ? "Keep saved value" : "e.g. HARBOR_TOKEN";
+          value.parentElement.firstChild.textContent=storedLiteral ? "Value" : "Host variable name";
+          value.setAttribute("aria-label",value.parentElement.firstChild.textContent);
           if(next?.parentNode===env) next.before(row); else env.append(row);
-          removedVariables.delete(row);undo.remove();markDuplicateNames();showDirty();key.focus();
-        },"Restore variable "+name);
-        removedVariables.set(row,name);
-        by("mcpRemoved").append(undo);
+          slot.remove();markDuplicateNames();showDirty();key.focus();
+        };
+        slot.append(button("Removed "+name+" · Undo",()=>{
+          const replacement=find();
+          if(!replacement) return restore();
+          const type=variableFields(replacement)[1].value;
+          slot.replaceChildren(name+" · "+description(type)+" replaces "+description(source)+". ",
+            button("Keep replacement",()=>{slot.remove();variableFields(replacement)[0].focus();}),
+            button("Restore original source",()=>{
+              if(find()!==replacement) {slot.textContent="The replacement changed. ";slot.append(button("Undo removal",()=>{if(!find()) restore();}));return;}
+              replacement.remove();restore();
+            }));
+        },"Restore variable "+name));
       }
       markDuplicateNames();showDirty();by("mcpAddEnv").focus();
     }, "Remove variable"));
@@ -439,6 +531,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   function forgetSplit() {
     lastSplit=undefined;
     if (desktop) {
+      by("removedPair")?.replaceChildren();
       by("mcpUndoSplit").hidden=by("mcpRestoreReview").hidden=true;
       by("mcpBoundary").value="";
     }
@@ -734,6 +827,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     clearTest();
     clearDraft();
     editingName = server?.name;
+    originalSources=configuredSources(server);
     by("mcpEditHeading").textContent = server ? "Edit server" : "Add server";
     by("mcpName").value = server?.name ?? "";
     acceptedCommand=program.value=server?.command ?? "";
@@ -860,13 +954,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       revision = message.revision;
       servers = message.servers;
       setBusy(false);
-      const removed=[...removedVariables.values()];
+      const beforeSave=originalSources;
+      originalSources=new Map();
       displayList(focusName);
       const saved=desktop && write && servers.find(server=>server.name===focusName);
       status.textContent = saved ? "Saved "+saved.name+(saved.enabled ?
         " · Enabled for the next Act turn." : " · Disabled. Enable this server to use it in Act.") :
         write ? "Saved. Changes apply to the next Act turn." : "";
-      if (saved && removed.length) status.textContent+=" Removed variables · "+removed.join(", ");
+      if(saved) {
+        const afterSave=configuredSources(saved), removed=[],replaced=[];
+        for(const [key,{source,name}] of beforeSave) {
+          const current=afterSave.get(key);
+          if(!current) removed.push(name);
+          else if(current.source!==source) replaced.push(current.name+" ("+(current.source==="env"?"literal value":"host reference")+")");
+        }
+        if(removed.length) status.textContent+=" Removed variables · "+removed.join(", ");
+        if(replaced.length) status.textContent+=" Replaced sources · "+replaced.join(", ");
+      }
       if (write) estimateDraft();
     } else {
       status.textContent = message.message || "The profile changed. Reload the server list.";

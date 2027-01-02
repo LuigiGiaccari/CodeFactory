@@ -1,49 +1,67 @@
 import { completionOptions } from "./classify.js";
 import { excerpt } from "./continuity.js";
+import { parseModelAssignments, quotedDraft } from "./model-assignments.js";
 import { resolveSelection, selectRoute } from "./router.js";
 import { subagentFamilies } from "./subagent-routing.js";
 
 const normalized = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 
 // Exact IDs and configured aliases win over a potentially ambiguous short name.
-function namedModel(config, name) {
+function namedModel(config, name, shorthand = false) {
   const {fixed} = resolveSelection(config,{model:name});
   if (config.models.some(entry => entry.id === fixed)) return fixed;
   const key = normalized(name);
   if (!key) return undefined;
-  const aliasIds = Object.entries(config.aliases?.exact ?? {}).filter(([alias]) => normalized(alias) === key)
+  const numbers = value => value.match(/\d+/g)?.join(".");
+  const matches = value => typeof value === "string" && normalized(value) === key &&
+    (!shorthand || numbers(value) === numbers(name));
+  const aliasIds = Object.entries(config.aliases?.exact ?? {}).filter(([alias]) => matches(alias))
     .map(([,id]) => id);
-  const candidates = config.models.filter(({id,displayName}) => resolveSelection(config,{model:id}).fixed &&
-    (aliasIds.length ? aliasIds.includes(id) : [id,id.split("/").at(-1),displayName].some(value =>
-      typeof value === "string" && normalized(value) === key)));
-  if (candidates.length > 1) throw Error("The requested model name is ambiguous. Use its full catalog ID.");
+  let candidates = config.models.filter(({id,displayName}) => resolveSelection(config,{model:id}).fixed &&
+    (aliasIds.length ? aliasIds.includes(id) : [id,id.split("/").at(-1),displayName].some(matches)));
+  // A family and variant can omit a version ("Qwen Coder" for "Qwen3 Coder").
+  // Match whole leading words only. An explicit number must match exactly.
+  if (!candidates.length && !aliasIds.length && shorthand && /^\p{L}+(?:[ -]+\p{L}+)+$/u.test(name)) {
+    const words = name.toLowerCase().split(/[ -]+/);
+    candidates = config.models.filter(({id,displayName}) => resolveSelection(config,{model:id}).fixed &&
+      [id.split("/").at(-1),displayName].some(label => {
+        const parts = label?.toLowerCase().match(/\p{L}+/gu);
+        return words.every((word,index) => parts?.[index] === word);
+      }));
+  }
+  if (candidates.length > 1) throw Error("The requested model name is ambiguous. Matching catalog IDs are " +
+    candidates.map(entry=>entry.id).join(", ") + ".");
   return candidates[0]?.id;
 }
 
-export function requireModel(config, name) {
+export function requireModel(config, name, shorthand = false) {
   if (typeof name !== "string" || !name.trim()) throw Error("Provide a concrete model name or catalog ID.");
-  const id = namedModel(config,name.trim());
+  const id = namedModel(config,name.trim(),shorthand);
   if (!id) throw Error("Unknown model. Choose a concrete model from the catalog.");
   return id;
 }
 
+export function modelRecipient(config,name) {
+  try { return Boolean(requireModel(config,name,true)); }
+  catch (error) { return /ambiguous/i.test(error.message); }
+}
+
 // A provider-chosen tool argument can't authorize changing a pin or spending
 // outside the router pool. Match a model assignment in the user's own draft.
-function assignedInDraft(config, draft, id) {
+function assignedInDraft(config, draft, id, requestedName) {
   const entry = config.models.find(model => model.id === id);
-  const names = [id,id.split("/").at(-1),entry.displayName,
+  const names = [requestedName,id,id.split("/").at(-1),entry.displayName,
     ...Object.entries(config.aliases?.exact ?? {}).filter(([,target]) => target === id).map(([name]) => name)];
   const forms = new Set();
   for (const name of names.filter(Boolean)) {
-    try { if (namedModel(config,name) !== id) continue; }
+    try { if (namedModel(config,name,true) !== id) continue; }
     catch { continue; } // A bare leaf can name several providers.
     const parts = name.match(/[\p{L}]+|[\p{N}]+/gu);
     if (parts) forms.add(parts.join("[ \\t./_-]*"));
   }
   if (!forms.size) return false;
-  const quoted = /```[\s\S]*?(?:```|$)|^[ \t]*>[^\n]*|"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`/gm;
   const labels = new Set(names.filter(Boolean).map(normalized));
-  const text = draft.replace(quoted,block => {
+  const text = draft.replace(quotedDraft,block => {
     const label = block.slice(1,-1);
     return label.length <= 160 && labels.has(normalized(label)) ? label : " ";
   });
@@ -74,8 +92,12 @@ export function turnModel(config, prompt = "") {
     try { model=namedModel(config,match[1]); }
     catch (error) { error.modelDirectiveRange=match.indices[1]; throw error; }
     if (!model) return;
-    // Keep multi-model instructions intact for the coordinator and its
-    // consult_model calls, e.g. "Use A to review and ask B to summarize".
+    // Let the batch planner validate every recipient before sending the
+    // first task. A single Use directive otherwise consumes the entire draft.
+    const batch = parseModelAssignments(prompt);
+    // "Use A to write a note and send it to the design chat" still pins A.
+    if (batch?.items.slice(1).some(item=>item.explicit || !item.delivery || modelRecipient(config,item.model))) return;
+    // Leave mixed instructions for the coordinator, e.g. "then consult B".
     const rest = prompt.slice(match[0].length);
     if (/\b(?:and|then|use|using|ask|consult|via|with|delegate)\b/i.test(rest) &&
       config.models.some(entry => entry.id !== model && assignedInDraft(config,rest,entry.id))) return;
@@ -84,16 +106,17 @@ export function turnModel(config, prompt = "") {
 }
 
 export const consultModelTool = {type:"function",function:{name:"consult_model",
-  description:"Request a focused text analysis or review when an isolated subtask saves context. Handle simple tasks directly. Include only relevant excerpts. Pass any user-requested model name verbatim and report failed requests. The worker has no tools.",
+  description:"Dispatch a text task or message to a subagent. When the user assigns work to named models, call once per assignment, even for greetings. Copy each model name verbatim. Ask the user to clarify an unknown or ambiguous model before trying another. For automatic consultations, omit model. Include relevant excerpts. The worker has no tools.",
   parameters:{type:"object",properties:{
     task:{type:"string",description:"The question and the relevant excerpts."},
     model:{type:"string",description:"Requested concrete model ID, display name or alias. Omit for automatic worker selection."},
   },required:["task"],additionalProperties:false}}};
 
-export function workerRoute(config, routing, {draft,requested,task,tokens,callerModel}) {
+export function workerRoute(config, routing, {draft,requested,task,tokens,callerModel,assignedModels}) {
   const {group,fixed} = resolveSelection(config,routing);
-  if (requested !== undefined) requested = requireModel(config,requested);
-  const model = requested && assignedInDraft(config,draft,requested) ? requested : fixed;
+  const requestedName = requested;
+  if (requested !== undefined) requested = requireModel(config,requested,true);
+  const model = requested && (assignedModels?.has(requested) || assignedInDraft(config,draft,requested,requestedName.trim())) ? requested : fixed;
   const request = {profile:group.id,model,isSubAgent:true,callerModel,mode:routing.mode,
     prompt:task,estimatedTokens:tokens,disabledModels:routing.disabledModels,failedModels:routing.failedModels};
   const choice = selectRoute(config,request);

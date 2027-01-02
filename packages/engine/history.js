@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
-import { accumulateCosts, inferenceModel, inferenceUsage } from "./accounting.js";
+import { accumulateCosts, inferenceModel, inferenceUsage, inferenceCause, matchesInferenceCause } from "./accounting.js";
 import { visibleReplyText } from "./visible-reply.js";
 
 // Seal append-only prefixes before replacing the small journal manifest.
@@ -209,7 +209,7 @@ function inferenceTotals(order) {
   };
 }
 
-export async function inferencePage(home,manifest,before,failures,model=failures?.model,order,includeTotals=false) {
+export async function inferencePage(home,manifest,before,failures,model=failures?.model,order,includeTotals=false,cause) {
   const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
   let end = partCount(parts) + tail.length;
   const ledgerSize=end;
@@ -217,6 +217,7 @@ export async function inferencePage(home,manifest,before,failures,model=failures
   if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
   const ranking = order && rankedPage(order,before,upper);
   const totals=includeTotals && (ranking || failures || model!==undefined) ? inferenceTotals(order) : null;
+  const groups=totals && failures ? new Map() : null;
   let next;
   const lower = ranking || failures || model !== undefined ? 0 : Math.max(0,upper - 100), inferences = [];
   for (let i=parts.length;i>=0 && end>lower;i--) {
@@ -230,6 +231,12 @@ export async function inferencePage(home,manifest,before,failures,model=failures
         if (failures && entry.status !== "failed") continue;
         if (model !== undefined && inferenceModel(entry) !== model) continue;
         const call=inferenceUsage(entry,j+1);
+        if (groups) {
+          const key=inferenceCause(call);
+          if (!groups.has(key)) groups.set(key,inferenceTotals(order));
+          groups.get(key).add(call);
+        }
+        if (!matchesInferenceCause(call,cause)) continue;
         totals?.add(call);
         if (j>=upper) continue;
         if (ranking) {
@@ -248,7 +255,8 @@ export async function inferencePage(home,manifest,before,failures,model=failures
     end = start;
   }
   const page=ranking ? ranking.result() : {inferences:inferences.reverse(),before:next || lower || null};
-  return {ledgerSize,...page,...(totals && {matchingTotals:totals.result()})};
+  return {ledgerSize,...page,...(totals && {matchingTotals:totals.result()}),
+    ...(groups && {failureGroups:Array.from(groups,([key,group])=>({key,...group.result()}))})};
 }
 
 function visibleText(row) {
@@ -621,6 +629,11 @@ export async function packJournal(home,workspace,record,previous = {}) {
     for (let i=start;i<entries.length;i++) {
       size += Buffer.byteLength(JSON.stringify(entries[i]));
       if (i - start + 1 < recordsPerPart && size < bytesPerPart) continue;
+      // Metering saves a failed completion before routing records its fallback.
+      // Keep that last row durable in the manifest until the next call or turn
+      // completion. Sealing it now would freeze an incomplete failure record.
+      if (key==="ledger" && record.outcome==="in_progress" && i===entries.length-1 &&
+          entries[i].kind==="completion" && entries[i].failure && !entries[i].failure.fallbackDecision) break;
       const rows = entries.slice(start,i+1);
       const part = await storePart(home,workspace,rows);
       if (key === "ledger") {

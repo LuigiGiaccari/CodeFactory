@@ -166,6 +166,8 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await peer.waitForFunction(id=>document.getElementById("sessions").value===id,spare);
     await focusTab(app,page);
     await saved.click({button:"right"});
+    const destinations=page.locator("#sideOpenAction");
+    if (await destinations.isVisible()) await destinations.click();
     await page.getByRole("menuitem",{name:"Open in new tab",exact:true}).click();
     await peer.waitForFunction(()=>{
       const {active,current}=document.getElementById("openConversationTabs").dataset;

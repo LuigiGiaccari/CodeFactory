@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, Notification, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, Notification, protocol, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -9,6 +9,8 @@ const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs")
 const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal,terminalChoices} = require("./terminal.cjs");
 const {closeOptions,backgroundTargets} = require("./conversation-tabs.cjs");
+
+protocol.registerSchemesAsPrivileged([{scheme:"cf-preview",privileges:{standard:true,secure:true}}]);
 
 app.on("web-contents-created", (_event, contents) => {
   contents.on("context-menu", (event, params) => {
@@ -114,7 +116,7 @@ async function initialize() {
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
-  const {listDirectory, previewFile, previewStillCurrent, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
+  const {listDirectory, previewFile, previewForDisplay, displayDocument, documentResponse, previewStillCurrent, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
     attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -145,6 +147,21 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
+  function findDocument(id) {
+    for (const chat of conversations.values()) {
+      if (chat.readerDocument?.id === id) return chat.readerDocument;
+      if (chat.linkedDocument?.id === id) return chat.linkedDocument;
+    }
+  }
+  protocol.handle("cf-preview",async request => {
+    const url = new URL(request.url);
+    const document = findDocument(url.hostname);
+    if (!document || request.method !== "GET") return new Response(null,{status:404});
+    try {
+      const response = await documentResponse(document,url);
+      return document === findDocument(url.hostname) ? response : new Response(null,{status:404});
+    } catch { return new Response("File unavailable. Reopen the preview.",{status:404}); }
+  });
   const activeByWindow = new Map();
   // Window-local navigation only. Drafts and reading positions stay in their
   // existing stores, so reopening cannot replay a turn or revive discarded text.
@@ -289,10 +306,24 @@ async function initialize() {
     }
   }));
   ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
+  // Read only the current user's launcher. Do not execute it or follow remote targets.
+  async function startMenuBuild() {
+    if(process.platform!=="win32" || !process.env.APPDATA) return null;
+    try {
+      const shortcut=path.join(process.env.APPDATA,"Microsoft","Windows","Start Menu","Programs","CodeFactory.lnk");
+      const {target}=shell.readShortcutLink(shortcut);
+      if(!/^[a-z]:\\/i.test(target) || path.basename(target).toLowerCase()!=="codefactory.exe") return null;
+      const manifest=path.join(path.dirname(target),"resources","app","package.json");
+      const {name,version}=JSON.parse(await fs.readFile(manifest,"utf8"));
+      if(name==="codefactory-desktop" && /^\d+\.\d+\.\d+/.test(version))
+        return {target,version,same:target.toLowerCase()===process.execPath.toLowerCase()};
+    } catch { /* Missing or outdated shortcut. The runtime information is still useful. */ }
+    return null;
+  }
   ipcMain.handle("codefactory:installation", async event => {
     const chat = fromChat(event);
     if (!chat) throw Error("Open About in a conversation window.");
-    return {executable:process.execPath, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
+    return {executable:process.execPath, startMenu:await startMenuBuild(), updateHere:packagedWindows, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
   });
   ipcMain.handle("codefactory:update", (event, action) => {
     const chat = fromChat(event);
@@ -671,6 +702,13 @@ async function initialize() {
       if (request.action==="reviewCommandOutput") return result.failures || [];
       return result;
     }
+    if (request.action==="inspectConversation") {
+      const project=projectId && projectById(settings,projectId);
+      const key=createHash("sha256").update(workspaceIdentity(project,workspace)).digest("hex")+"."+request.sessionId;
+      const preview=await inspectConversation(home,{workspace,sessionId:request.sessionId});
+      return {...preview,key,project:project?.name || "Standalone",folder:workspace,
+        open:[...conversations.values()].some(other=>other.draftKey===key)};
+    }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before,includeTurns:true});
       return {before:page.before,entries:page.entries.map(({index,role,text,turn})=>({index,role,turn,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
@@ -691,10 +729,10 @@ async function initialize() {
       return "Copied conversation title.";
     }
     if (request.action === "copy" || request.action === "export" || request.action === "exportLink") {
-      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId,includeSource:request.action==="exportLink"});
+      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId,includeSource:request.action==="exportLink",clean:request.clean===true,range:request.range});
       if (request.action === "copy") {
         clipboard.writeText(markdown);
-        return "Copied conversation as Markdown.";
+        return request.clean ? "Copied clean Markdown." : "Copied conversation as Markdown.";
       }
       if (request.action === "exportLink")
         return await chat.saveTranscriptLink(markdown) && "Copied transcript file link.";
@@ -705,9 +743,13 @@ async function initialize() {
       const navigation = scoped ? {type:projectId ? "openProject" : "openSidebarConversation",
         id:projectId,folder:request.folder,treeId:request.treeId} : {type:"resume",workspaceKey:request.workspaceKey};
       const sessionId = request.sessionId;
+      if (request.reviewedRevision!==undefined) {
+        const manifest=await readManifest(home,workspace,sessionId);
+        if (manifest.updatedAt!==request.reviewedRevision) throw Error("The selected conversation changed. Review it again.");
+      }
       const selected = await navigateSavedConversation(chat,{...navigation,sessionId});
       if (!selected || selected.sessionHome() !== home) throw Error("The selected conversation changed.");
-      const action = {action:request.action,sessionId,workspace};
+      const action = {action:request.action,sessionId,workspace,removalDecision:request.removalDecision};
       if (selected.initialSession?.sessionId === sessionId) selected.initialSession.rowAction = action;
       else showRowAction(selected,action);
       return;
@@ -1036,6 +1078,7 @@ async function initialize() {
     if (previewId) {
       chat.readerDiffRequest?.abort();
       chat.pendingPreview = previewId;
+      chat.readerDocument = undefined;
       if (!request.page || request.path !== chat.preview?.path || request.repository !== chat.preview?.repository)
         chat.previewId = chat.preview = undefined;
     }
@@ -1043,7 +1086,8 @@ async function initialize() {
     if (request.repository || request.qualifyRepository) {
       entry = await readRepository(chat,workspace,request);
     }
-    const result = request.action !== "list" ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
+    const readPreview = previewId ? previewForDisplay : previewFile;
+    const result = request.action !== "list" ? await readPreview(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
       await readRepository(chat,workspace,request);
@@ -1053,9 +1097,11 @@ async function initialize() {
       throw Error("The workspace changed. Open the file again.");
     if (previewId) {
       if (chat.pendingPreview !== previewId) throw Error("Another file is open. Highlight its text again.");
-      chat.previewId = previewId;
-      chat.preview = result;
-      return {...result,previewId};
+      chat.readerDocument = displayDocument(entry?.root || workspace,result,true);
+      if (chat.readerDocument) chat.readerDocument.repository = entry?.repository;
+      chat.previewId = typeof result.text === "string" ? previewId : undefined;
+      chat.preview = chat.previewId ? result : undefined;
+      return {...result,previewId:chat.previewId,display:chat.readerDocument?.display};
     }
     return result;
   });
@@ -1281,13 +1327,14 @@ async function initialize() {
   ipcMain.handle("codefactory:conversation-file",async (event,request) => {
     const chat = fromChat(event), workspace = publishedWorkspace(chat);
     if (!chat) return;
+    const ticket = chat.documentRequest = Symbol();
     function checkScope() {
-      if (chat.contents.isDestroyed() || request?.workspaceKey !== chat.workspaceKey || publishedWorkspace(chat) !== workspace)
+      if (chat.contents.isDestroyed() || chat.documentRequest !== ticket || request?.workspaceKey !== chat.workspaceKey || publishedWorkspace(chat) !== workspace)
         throw Error("The workspace changed. Open the link again.");
     }
     checkScope();
     const target = conversationFileLocation(workspace,request);
-    const document = /\.(?:pdf|png|jpe?g|gif|webp)$/i.test(target.file);
+    const document = /\.pdf$/i.test(target.file);
     if (target.relative !== undefined) {
       const [found] = await resolveLocations(workspace,[target.relative]);
       checkScope();
@@ -1313,9 +1360,11 @@ async function initialize() {
       return;
     }
     try {
-      const result = await previewFile(path.dirname(target.file),path.basename(target.file),target.line,readTextPage);
+      const root = path.dirname(target.file);
+      const result = await previewForDisplay(root,path.basename(target.file),target.line,readTextPage);
       checkScope();
-      return {file:target.file,text:result.text,firstLine:result.firstLine || 1,truncated:result.truncated};
+      chat.linkedDocument = displayDocument(root,result,false);
+      return {file:target.file,text:result.text,firstLine:result.firstLine || 1,truncated:result.truncated,display:chat.linkedDocument?.display};
     } catch (error) {
       if (!error.message.includes("UTF-8 text files only")) throw error;
       checkScope();
@@ -1327,7 +1376,7 @@ async function initialize() {
   const {dataHome,listSessions,searchSessions:searchStoredSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const searchSessions=(home,workspace,query,signal,options)=>
     searchStoredSessions(home,workspace,query,signal,{...options,replyBlocks:replySearchBlocks});
-  const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
+  const {exportConversation,inspectConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
   const {outsideWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/private-directory.js")).href);
@@ -1884,7 +1933,7 @@ async function initialize() {
     await readOpenedChat(chat,sessionId);
   }
   const openingConversations = new Map();
-  function showRowAction(chat,{action,workspace,sessionId}) {
+  function showRowAction(chat,{action,workspace,sessionId,removalDecision}) {
     const currentWorkspace = publishedWorkspace(chat);
     if (!currentWorkspace || chat.host.activeSession() !== sessionId || !sameFolder(currentWorkspace,workspace))
       throw Error("The selected conversation changed.");
@@ -1892,7 +1941,7 @@ async function initialize() {
       throw Error("Finish or stop the turn before archiving or deleting this conversation.");
     if (["fork","forkLatest"].includes(action) && chat.host.isRunning())
       throw Error("Finish or stop the turn before forking this conversation.");
-    chat.send({type:"showRowAction",action,sessionId,workspaceKey:chat.workspaceKey});
+    chat.send({type:"showRowAction",action,sessionId,removalDecision,workspaceKey:chat.workspaceKey});
   }
   async function navigateSavedConversation(origin,request,restorePrimary=false) {
     if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
@@ -2113,6 +2162,12 @@ async function initialize() {
     }
     contents.setWindowOpenHandler(() => ({action:"deny"}));
     contents.on("will-navigate",e => e.preventDefault());
+    contents.on("will-frame-navigate",event => {
+      if (event.isMainFrame) return;
+      const destination = event.url.split("#")[0];
+      if (![chat.readerDocument,chat.linkedDocument].some(doc => doc?.display.kind === "html" && doc.display.url === destination))
+        event.preventDefault();
+    });
     const pick = async (label, properties, filters) => {
       const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
       return res.canceled ? undefined : res.filePaths[0];
@@ -2138,6 +2193,13 @@ async function initialize() {
       }
       if (!contents.isDestroyed()) contents.send("codefactory:response",msg);
     };
+    // Only the two scriptless document frames may follow an in-page link.
+    contents.on("did-navigate-in-page",(_event,target,main)=>{
+      if (main) return;
+      const url=target.split("#")[0];
+      if ([chat.readerDocument,chat.linkedDocument].some(doc=>doc?.display.kind==="html" && doc.display.url===url))
+        send({type:"reportJump",url,canReturn:target.includes("#") && contents.navigationHistory.canGoBack()});
+    });
     async function pickFolders() {
       const result = await dialog.showOpenDialog(win,{buttonLabel:"Add folders",properties:["openDirectory","multiSelections"]});
       return result.canceled || !result.filePaths.length ? undefined : selectedFolders(result.filePaths);
@@ -2416,6 +2478,8 @@ async function initialize() {
           chat.fileSearch?.abort();
           chat.textSearchPages = undefined;
           chat.fileScope = undefined;
+          chat.documentRequest = chat.linkedDocument = undefined;
+          if (chat.readerDocument?.repository) chat.readerDocument = undefined;
           if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "running") {
@@ -2466,6 +2530,7 @@ async function initialize() {
           chat.treeChangesRequest?.abort();
           chat.readerDiffRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
+          chat.documentRequest = chat.readerDocument = chat.linkedDocument = undefined;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {

@@ -1,4 +1,4 @@
-import { accountCall, formatCostSummary, inferenceUsage, summarizeCosts } from "./accounting.js";
+import { accountCall, formatCostSummary, inferenceUsage, matchesInferenceCause, summarizeCosts } from "./accounting.js";
 import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
@@ -47,6 +47,7 @@ import { memoryFooterFilter } from "./memory-footer.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, cronJobTool, editScheduledFollowup, holdDueFollowup, manageCronJob, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
+import { modelMessagePlan } from "./model-messages.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
 import { adoTools, adoToolText } from "./ado.js";
@@ -351,7 +352,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (storedRequest.content.startsWith(savedPrefix)) storedRequest.modelDirectiveLength = savedPrefix.length;
   }
   const start = (session.messageOffset ?? 0) + session.messages.length;
-  let titleModel = start === 0 && !session.title && !input.sideQuestion && input.prompt?.trim()
+  let titleModel = !input.workspaceCheckTitle && start === 0 && !session.title && !input.sideQuestion && input.prompt?.trim()
     ? config.conversationTitle?.model : undefined;
   const messages = session.messages;
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
@@ -365,7 +366,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),...(promptStamp && {promptStamp}),
       ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
-    session.title ||= taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
+    session.title ||= input.workspaceCheckTitle || taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
     session.outcome = "in_progress";
     delete session.failure;
     await save();
@@ -626,9 +627,15 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const redact = secondaryText(config,privateLines);
     return decideRoute(config,{...request,decisionPrompt:redact(clean(task))},route,decisionOptions);
   }
+  const previousTurn = session.restartTurns.at(-2);
+  const allowModelMessages = !input.executePlan && !directive && !attachment.sections.length && !attachment.images.length;
+  const planMessages = (prompt,previous) => allowModelMessages && modelMessagePlan(config,prompt,routing,previous);
+  let dispatch = planMessages(userPrompt,previousTurn?.endIndex === start-1 && !input.sideQuestion && !input.scheduledId
+    ? previousTurn.pendingModelMessages : undefined);
   async function chooseWorker(task,requested,messages,definitions,previous,investigation = false) {
     const tokens = estimateTokens(messages) + (definitions?.length ? estimateTokens(definitions) : 0);
-    const worker = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task,tokens,callerModel:choice.candidates[current]});
+    const worker = workerRoute(config,routing,{draft:userPrompt ?? "",requested,task,tokens,
+      callerModel:choice.candidates[current],assignedModels:dispatch?.assignedModels});
     const {request} = worker;
     const route = experiment ? applyWorkerBudget(resolveSelection(config,request),worker.route,messages,definitions) : worker.route;
     if (!route.candidates.length) throw Error("The delegated request exceeds the automatic worker input budget.");
@@ -658,6 +665,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       nominated.clear();
       successfulSteps.length=0;
       userPrompt = item.text;
+      dispatch = planMessages(userPrompt);
       await captureProjectCorrection(item.text,lastMessageIndex(session));
     }
     await refreshProjectLessons(undefined,choice.candidates[current]);
@@ -988,7 +996,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!probe.candidates.length && probe.excluded.images.length)
       throw Error("No eligible image-capable model. Select a model or routing profile with image support, or remove the images.");
   }
-  if (!experiment) routing.classification = await classifyRequest(config, routing, { complete: opts => {
+  if (!experiment && !dispatch?.question) routing.classification = await classifyRequest(config, routing, { complete: opts => {
     activity.phase("classification",{model:opts.model});
     return trackedCall("classification",opts);
   }, signal });
@@ -1003,7 +1011,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
     return eligible;
   }
-  let route = await choose(routing,await eligibleMainRoute(),input.prompt ?? "");
+  const eligible = await eligibleMainRoute();
+  let route = dispatch?.question ? eligible : await choose(routing,eligible,input.prompt ?? "");
   let choice = route;
   let openedImage = false;
   const attempted = [];
@@ -1209,9 +1218,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       choice = continueRoute(route,choice.candidates[current],choice.candidates);
       current = 0;
     }
-    const roundTools = remainingToolRounds ? tools : [];
-    const writableAct = session.mode === "act" && roundTools.some(tool => tool.function.name === "write_file");
-    const startingOutput = model => writableAct ? model?.maxOutputTokens ?? 65536 : 0;
+    let roundTools;
     const checkActionAnnouncement = Boolean(permissions && tools.length);
     let provisionalText = false;
     let result, pendingFallback;
@@ -1226,6 +1233,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         pendingFallback = undefined;
         outputRecovery = undefined;
+      }
+      // Deliver each assignment once, then let the coordinator summarize the receipts.
+      roundTools = remainingToolRounds && !dispatch?.sent ? tools : [];
+      const writableAct = session.mode === "act" && roundTools.some(tool => tool.function.name === "write_file");
+      const startingOutput = model => writableAct ? model?.maxOutputTokens ?? 65536 : 0;
+      if (dispatch && !dispatch.sent) {
+        const question = dispatch.question || (!permittedNames.has("consult_model") || !remainingToolRounds
+          ? "Model consultations are unavailable in this turn. Can you enable tools and resend the request?" : undefined);
+        if (question) {
+          result = {text:question,local:true};
+          fullText = question;
+          activity.text();
+          onText?.(question,false);
+          if (dispatch.pending) {
+            session.restartTurns.at(-1).pendingModelMessages = {...dispatch.pending,
+              assignments:dispatch.pending.assignments.map(({model,task})=>({model:clean(model),task:clean(task)}))};
+          }
+        } else {
+          result = {toolCalls:dispatch.calls,local:true};
+          dispatch.sent = true;
+        }
+        break;
       }
       const selected = choice.candidates[current];
       visible = await loadRules();
@@ -1416,7 +1445,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (!result) throw new Error("The request exceeds the input limit of the available models in this route.");
     let respondingModel = choice.candidates[current];
-    if (!directive) session.lastModel = respondingModel;
+    if (!directive && !result.local) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
       let answer = result.text || "";
       if (result.interruption || result.finishReason === "length" || result.finishReason === "content_filter") {
@@ -1476,8 +1505,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
         onText?.(note);
       }
       messages.push({ role: "assistant", content: clean(answer) });
-      session.replyModel = config.models.find(entry=>entry.id === respondingModel)?.displayName || respondingModel;
-      if (titleModel && !input.steering?.pending().length) {
+      session.replyModel = result.local ? "CodeFactory" : config.models.find(entry=>entry.id === respondingModel)?.displayName || respondingModel;
+      if (titleModel && !result.local && !input.steering?.pending().length) {
         const entry = config.models.find(item => item.id === titleModel);
         const overBudget = session.spendingBudget && priceTier(entry) !== "free" &&
           budgetPause(session.spendingBudget,conversationCost(session));
@@ -1549,6 +1578,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     live.set(stored, assistant);
     const update = timeline.text(visibleReplyText(stored.content || ""));
     if (update) timeline.add({kind:"update",label:update});
+    const missingModels = [];
     const firstNewImage=workspaceImages.length;
     const projectEvidenceBeforeBatch = project.evidenceVersion;
     const lastProjectSearch = permittedNames.has("project_search")
@@ -1571,6 +1601,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
       catch (error) {
         signal?.throwIfAborted();
         failed = true;
+        if (dispatch?.calls?.includes(call) && error.status === 404 &&
+            [error.providerDetails?.code,error.providerDetails?.type].includes("model_not_found"))
+          missingModels.push(JSON.parse(call.arguments));
         content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
       }
       timeline.finishTool(call,{tool:known ? call.name : "unknown",routine:parallelReads.has(call.name),
@@ -1598,6 +1631,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
         messages.push(reply.value);
       }
       first=end;
+    }
+    if (missingModels.length && !input.steering?.pending().length) {
+      const first = missingModels[0];
+      const receipts = messages.slice(-result.toolCalls.length).map((reply,index)=>{
+        const {model} = JSON.parse(result.toolCalls[index].arguments);
+        try { return model+" — "+JSON.parse(reply.content).text; }
+        catch { return model+" — "+reply.content; }
+      });
+      dispatch = {question:receipts.join("\n")+"\n\nThe provider could not find "+missingModels.map(item=>item.model).join(", ")+
+        ". Which model should receive “"+first.task+"” instead of “"+first.model+"”?",
+        pending:{assignments:missingModels,index:0,unavailable:missingModels.map(item=>item.model)}};
     }
     if (workspaceImages.length>firstNewImage) {
       // Supply pixels only in the live provider view, after every sibling tool reply.
@@ -1682,7 +1726,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       },preferencesHome));
     },
     profileSuggestionModel: () => config.suggestions?.model,
-    async requestInsights({workspace,sessionId,before,failures,model,order,includeTotals}) {
+    async requestInsights({workspace,sessionId,before,failures,model,order,includeTotals,cause}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
         cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
       const root=await fs.realpath(workspace || process.cwd());
@@ -1691,7 +1735,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       // another provider call completes while the chart is opening.
       const accounting=(before===undefined || includeTotals) && await expandJournal(home,session,["ledger"],true);
       return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null,
-        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order,includeTotals),
+        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order,includeTotals,cause),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
     async conversationUsageSummary({workspace,sessionId,filter}) {
@@ -1707,7 +1751,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         if (entry.kind === "import-total" || filter?.callIndex!==undefined && index+1!==filter.callIndex) continue;
         const call=inferenceUsage(entry,index+1);
         if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
-            score && !Number.isFinite(score(call))) continue;
+            !matchesInferenceCause(call,filter?.cause) || score && !Number.isFinite(score(call))) continue;
         inferences.push(call);
         if (filter) matching.push(entry);
       }

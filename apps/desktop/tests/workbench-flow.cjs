@@ -315,7 +315,7 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(()=>innerWidth===1440 && document.querySelector("#sideDivider").offsetWidth);
   await page.waitForFunction(()=>!document.querySelector("#openConversationTabs [data-short]"));
   assert.deepEqual(await tabs.allInnerTexts(),["Review the east pier instrument inventory",
-    "Verify pier maintenance records","New conversation"]);
+    "Verify pier maintenance records","New chat"]);
   assert.ok(await strip.locator(".tab-title > :last-child").evaluateAll(labels=>
     labels.every(label=>label.clientWidth>=label.scrollWidth)),"Extra space is available to background conversation titles");
   const search=page.locator("#sideSessionFilter"), divider=page.locator("#sideDivider");

@@ -95,7 +95,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
     assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
-    assert.ok(await first.locator(".agenda-delivery .agenda-consequence").isVisible());
+    assert.ok(await first.locator('.agenda-delivery [data-action="run"] + .agenda-consequence').isVisible());
+    assert.equal(await first.locator('.agenda-delivery [data-action="open"]').count(),0);
     assert.ok(await manager.locator("h3 .agenda-offset").first().isVisible());
     const pick=manager.locator(".schedule-pick input").first();
     assert.ok((await pick.getAttribute("aria-label")).includes(await pick.locator("../..").locator("time").getAttribute("title")));
@@ -110,8 +111,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await allVisible.uncheck();
     assert.ok(!(await pick.isChecked()));
     assert.ok(await manager.locator("#openScheduleHint").isHidden());
-    assert.ok(await first.locator('.agenda-delivery [data-action="run"] + [data-action="open"]').isVisible());
+    const inspect=first.locator('.agenda-delivery + [data-action="open"]');
+    assert.ok(await inspect.isVisible());
+    assert.equal(await inspect.innerText(),"Inspect without sending");
     const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
+    assert.equal(await first.locator(".agenda-delivery .agenda-consequence").textContent(),effect);
     assert.match(effect,/Skips other missed runs/);
     const dueState=await first.getAttribute("data-readiness");
     assert.match(effect,dueState==="closed" ? /Opens the chat/ : dueState==="busy" ? /Waits for the active turn/ : /Sends once when idle/);
@@ -281,6 +285,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceResumeTimes").waitFor();
     assert.equal(await manager.locator("#workspaceSavedTime").innerText(),await manager.locator("#workspaceProposedTime").innerText());
     assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/fixture/);
+    assert.equal(await manager.locator("#workspaceSchedulesHeading").innerText(),"Resume follow-up");
+    assert.equal(await manager.locator("#workspaceScheduleSelection small").innerText(),"Destination");
     const length=(await manager.locator("#workspaceSchedulePrompt").inputValue()).length;
     assert.equal(await manager.locator("#workspaceScheduleLength").innerText(),length.toLocaleString()+" of 8,000 characters");
     await manager.locator("#workspaceScheduleSave").click();
@@ -369,6 +375,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await save.textContent(),"Save 4 runs");
     assert.ok(await interval.isEnabled());
     assert.equal(await message.inputValue(),"Compare the published release notes.");
+    const transfer=manager.locator("#scheduleTransfer");
+    assert.ok(await save.isDisabled(),"A pending scope decision must block saving.");
+    assert.match(await transfer.innerText(),/Run 2[\s\S]*Compare the published release notes\./);
+    await transfer.getByRole("button",{name:"Stay here"}).click();
+    assert.ok(await transfer.isHidden());
+    assert.equal(await editRun.inputValue(),"0");
+    assert.equal(await save.textContent(),"Save 4 runs");
+    assert.ok(await save.isEnabled());
     const moved=await changeElsewhere(edited,{nextAt:edited.nextAt+1800001});
     await save.click();
     await row.getByText("Compare the published release notes.").waitFor();

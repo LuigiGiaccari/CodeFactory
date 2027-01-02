@@ -33,6 +33,26 @@ async function project(t) {
   return {root,sub,home,api:worktreeActions({home,config:{worktrees:{branchPrefix:"reviewer"}}})};
 }
 
+test("overlap review distinguishes matching copies, unmanaged checkout and private files",async t=>{
+  const {root,api}=await project(t);
+  const a=await api.createWorktree({workspace:root,title:"East"});
+  const b=await api.createWorktree({workspace:root,title:"West"});
+  const inspect=primary=>api.worktreeOverlaps({workspace:root,id:a.id,details:true,primary});
+  for(const tree of [a,b]) {
+    await fs.writeFile(path.join(tree.workspace,"src/value.txt"),"revision\n");
+    await fs.writeFile(path.join(tree.workspace,".env"),"PRIVATE_TEXT\n");
+  }
+  const peers=await inspect(false);
+  assert.equal(peers.checked,1);
+  assert.equal(peers.overlaps.find(row=>row.file==="src/value.txt").kind,"Matching edits");
+  assert.doesNotMatch(JSON.stringify(peers),/PRIVATE_TEXT/);
+  assert.equal((await inspect(true)).overlaps.length,0);
+  await fs.writeFile(path.join(root,"src/value.txt"),"primary\n");
+  const comparison=await inspect(true);
+  assert.equal(comparison.overlaps[0].kind,"Overlapping lines");
+  assert.match(comparison.overlaps[0].comparison.right.view,/\+primary/);
+});
+
 test("managed task overlap distinguishes original line ranges and insertion points",async t=>{
   const {root,sub,api}=await project(t);
   await fs.writeFile(path.join(sub,"value.txt"),"first\nmiddle\nlast\n");

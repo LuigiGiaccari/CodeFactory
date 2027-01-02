@@ -15,6 +15,7 @@ import { findExecutable, toolEnvironment } from "./program.js";
 import { listSessions, readManifest, withSession } from "./sessions.js";
 import { git, reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
 import { compareEvidence, workspaceEvidence } from "./workspace-evidence.js";
+import { targetFile } from "./workspace.js";
 
 const defaultWorker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -70,6 +71,18 @@ export async function listWorkspaceJobs(home,workspace) {
   }
   const active=item=>item.state==="starting" || item.state==="running";
   return rows.sort((a,b)=>Number(active(b))-Number(active(a)) || b.updatedAt.localeCompare(a.updatedAt));
+}
+// Only retain a specifically requested local text file. workspaceEvidence
+// already excludes private paths, links, ignored files and out-of-root paths.
+function launchText(name,data) {
+  if(!name) return;
+  const buffer=data.get(name);
+  if(!buffer || buffer.length>16384 || !/\.(txt|md|csv|tsv|js|ts|py|c|cpp|h|css)$/i.test(name))
+    return {name,reason:"Excluded or unavailable · choose a changed text file up to 16 KiB"};
+  const text=buffer.toString("utf8");
+  if(/[\0\uFFFD]|-----BEGIN .*PRIVATE KEY|(?:password|secret|api[_-]?key|token)\s*[:=]|(?:sk-|gh[pousr]_)[a-zA-Z0-9_-]{16,}/i.test(text))
+    return {name,reason:"Binary or sensitive text excluded"};
+  return {name,text};
 }
 export function jobActions(home, activeTurn, worker=defaultWorker) {
   async function scope({workspace,sessionId}) {
@@ -142,8 +155,10 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         const executable = await findExecutable(proposal.command,cwd);
         input.signal?.throwIfAborted();
         const id=randomUUID(), dir=path.join(parent,id);
-        const {receipt:evidence}=await workspaceEvidence(root,{signal:input.signal});
-        const request={...proposal,workspace:root,evidence,...(input.name && {name:input.name}),...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
+        const name=typeof input.snapshotPath==="string" && input.snapshotPath.length<=512 ? input.snapshotPath : "";
+        const {receipt:evidence,data}=await workspaceEvidence(root,{signal:input.signal,contents:!!name});
+        const snapshotFile=launchText(name,data);
+        const request={...proposal,workspace:root,evidence,snapshotFile,...(input.name && {name:input.name}),...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
           ...(Number.isSafeInteger(activeTurn?.start) && {turnStart:activeTurn.start})};
         if (activeTurn?.prepareLesson) {
           try { request.lesson = await activeTurn.prepareLesson(proposal,root,session.sessionId,activeTurn.start); }
@@ -228,6 +243,20 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         } catch {result.status+=" · commit comparison unavailable";}
       }
       if (!request.evidence) result.status="This job predates workspace evidence";
+      if (request.evidence) {
+        result.launchFiles=request.evidence.files.map(({path,kind})=>({path,kind:kind || "local"}));
+        result.incomplete=!request.evidence.complete;
+      }
+      result.paths=[];
+      if(request.snapshotFile) result.snapshotStatus=request.snapshotFile.name+" · "+(request.snapshotFile.reason || "Launch text retained locally");
+      for (const name of result.changes.slice(0,128)) {
+        let availability="unavailable";
+        try {
+          const {stat}=await targetFile(request.workspace,name,{literalGitPath:true,allowMissingParents:true});
+          availability=!stat ? "deleted" : stat.nlink===1 ? "open" : "unavailable";
+        } catch { /* Leave unavailable paths as text. */ }
+        result.paths.push({name,availability});
+      }
       if (!input.compare || state.state!=="failed") return result;
       const jobs=await listWorkspaceJobs(home,request.workspace);
       const baseline=jobs.filter(job=>job.state==="succeeded" && job.updatedAt<=request.startedAt &&
@@ -247,6 +276,14 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
       const baselineOutput=previous.state.output || "(No output)";
       const preceding=diagnostics[0][mismatch] ?? baselineOutput.trimEnd().split(/\r?\n/).at(-1);
       return {...result,baselineOutput:(previous.state.truncated ? "[Earlier output omitted]\n" : "")+baselineOutput,
+        comparisonInfo:{
+          passed:{id:baseline.id,snapshot:previous.request.snapshotFile,start:previous.request.startedAt,end:baseline.updatedAt,diagnostic:preceding},
+          failed:{id:request.id,snapshot:request.snapshotFile,start:request.startedAt,end:state.updatedAt,diagnostic:diagnostics[1][mismatch]},
+          changed:difference.changes,partial:logs.some(log=>log.omittedBytes || log.tailOnly) || !!previous.state.truncated || !!state.truncated,
+          sameCommand:previous.request.command===request.command && JSON.stringify(previous.request.args)===JSON.stringify(request.args) &&
+            previous.request.folder===request.folder,
+          sameCommit:baseline.commit===request.evidence?.head && !!baseline.commit
+        },
         comparison:["Last pass · "+baseline.updatedAt+" · "+baseline.id,describe(baseline,preceding),
         "", "Failed run · "+request.startedAt,describe(metadata(request,state),diagnostics[1][mismatch]),
         difference.changes.length && "Different workspace paths · "+difference.changes.join(", "),

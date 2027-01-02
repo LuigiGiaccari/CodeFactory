@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const {withSession}=await import("../../../packages/engine/sessions.js");
@@ -10,7 +12,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     session.ledger=Array.from({length:370},(_,i)=>({
       model:i<210 && i%2===0 ? "early" : i>=210 && i<252 ? subset : "recent",
       status:i===200 || i===369 ? "failed" : "success",
-      ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
+      ...(i===369 ? {durationMs:12850,failure:{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded"}}} :
+        i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
       kind:"completion",usage:{inputTokens:i===5 ? 500 : 16,outputTokens:4},
       cost:{amount:i===3 ? 5 : 0.02,currency:"USD",source:"measured"},
     }));
@@ -36,6 +39,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
   assert.equal(await section.locator(".call-heading #selectedInferenceStatus").innerText(),"failed");
   assert.equal(await section.locator("#selectedInferenceHeading").innerText(),"Call 370");
+  assert.match(await section.locator(".call-details #inferenceFailureReason").innerText(),/^HTTP 429 · rate_limit_exceeded · .+ · .+ · /);
+  assert.ok(await section.locator("#inferenceFailure").isVisible());
   assert.equal(await section.locator("#selectedInferenceType").innerText(),"Type · completion");
   assert.equal(await section.locator("#inferenceHeading").innerText(),"Tokens per call");
   assert.equal(await section.locator(".call-stepper #callTotal").innerText(),"of 370");
@@ -53,9 +58,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown[data-input]").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
-  assert.equal(await section.locator("#inferenceDetails").evaluate(el=>el.firstChild.textContent),"Output 4 + Input (breakdown unavailable) 16 = 20 tokens");
+  assert.equal(await section.locator("#inferenceDetails").evaluate(el=>el.firstChild.textContent),"Input 16 · Output 4");
   assert.equal(await latest.locator(".mix-unknown[data-input]").count(),1);
-  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Includes 16 recorded input tokens");
+  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Cache breakdown unavailable");
+  assert.equal(await section.locator("#usageFilters").getAttribute("data-scope"),"Filters ▾");
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
@@ -131,10 +137,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#pinCall").click();
   assert.ok(await comparison.isHidden());
   await section.locator("#exportCalls").click();
-  assert.match(await section.locator("#comparedCallName").textContent(),/Pin a call first/);
+  assert.match(await section.locator("#comparedCallCount").textContent(),/Pin a call first/);
   await section.locator("#singleCallExport").check();
-  assert.equal(await section.locator("#exportCallRows").textContent(),"Export current call #271 · success");
-  assert.equal(await section.locator("#singleCallName").textContent(),"Current call #271 (1)");
+  assert.ok(await section.locator("#exportCallRows").isHidden());
+  assert.equal(await section.locator("#singleCallName").textContent(),"Current call");
+  assert.equal(await section.locator("#singleCallCount").textContent(),"#271");
+  assert.ok(await section.locator("#exportTotals").isVisible());
   assert.ok(await section.locator("#exportCallScope").isHidden());
   await page.keyboard.press("Escape");
   await labels.getByText("#271",{exact:true}).waitFor();
@@ -196,7 +204,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#callTotal").innerText(),"of 370");
   await section.locator("#failedInferences").selectOption("failed");
   await waitSelected(370);
-  assert.match(await section.locator("#usageFilters").getAttribute("data-scope"),/^Filters · Failed/);
+  assert.match(await section.locator("#usageFilters").getAttribute("data-scope"),/^Filters \(\d+\) · Failed/);
   assert.match(await section.locator("#usageFilters").getAttribute("aria-description"),/Failed only/);
   assert.equal(await section.locator("#callNotice").innerText(),"");
   assert.match(await section.locator("#filterSelectionNotice").innerText(),/#3 excluded by Failed only/);
@@ -270,7 +278,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#markForExport").innerText(),"Unmark #6");
   assert.match(await section.locator("#exportMarksCount").innerText(),/1 marked/);
   await section.locator("#exportCalls").click();
-  await section.locator("#markedCallExport").check();
+  assert.ok(await section.locator("#markedCallExport").isChecked());
   await section.locator("#clearMarkedCalls").click();
   for (const id of ["exportCallsCsv","exportCallsMarkdown"]) assert.ok(await section.locator("#"+id).isDisabled());
   await section.locator("#undoClearMarks").click();
@@ -299,7 +307,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const remembered=await bars.nth(1).getAttribute("data-index");
   await page.locator("#closeInsights").click();
   await page.locator("#openInsights").click();
-  await section.locator(":scope > summary").click();
+  assert.ok(await section.evaluate(details=>details.open));
   await waitSelected(remembered);
   await section.locator("#matchingUsage").filter({hasText:"matching"}).waitFor();
   await newer.click();
@@ -351,6 +359,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await bars.locator('[data-label="Duration"]').textContent(),"425 ms");
   const debug=JSON.parse(await section.locator("#inferenceDebug[open] #inferenceJson").innerText());
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
+  assert.equal(await section.locator("#inferenceFailureReason").innerText(),"No failure details were recorded for this call. · Routing decision unknown. · Retry eligibility unknown · Remaining candidates unknown");
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
   assert.equal(await section.locator("#callTotal").textContent(),"Match 1 of 1");
@@ -373,6 +382,26 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#latestInference").click();
   await section.locator('#inferenceChart [data-index="369"]').waitFor();
   assert.equal(await bars.count(),100);
+  await latest.click();
+  await exportCalls.click();
+  await section.locator("#singleCallExport").check();
+  for (const [button,extension] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
+    const file=path.join(home,"failed-call."+extension);
+    await app.evaluate(({dialog},filePath)=>{
+      const original=dialog.showSaveDialog;
+      dialog.showSaveDialog=async()=>{
+        dialog.showSaveDialog=original;
+        return {filePath,canceled:false};
+      };
+    },file);
+    await section.locator("#"+button).click();
+    await section.locator("#exportCallStatus").filter({hasText:path.basename(file)}).waitFor();
+    const report=await fs.readFile(file,"utf8");
+    assert.match(report,/Failure details/);
+    assert.ok(report.replaceAll("\\_","_").includes("HTTP 429 · rate_limit_exceeded"));
+    assert.match(report,/Selected call #370/);
+  }
+  await section.locator("#closeCallExport").click();
   await page.locator("#closeInsights").click();
   await page.locator("#new").click();
   console.log("Usage history finds all 105 earlier model calls, pages through them, and opens Debug on the selected model's failed call.");

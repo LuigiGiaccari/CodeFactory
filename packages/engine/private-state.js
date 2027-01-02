@@ -205,6 +205,11 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
       }
       return file;
     },
+    async previewMemory({workspace,prompt,model}) {
+      let ids=[];
+      await memoryPrompt({home,config,projectMemoryHome,workspace,prompt,model,onNotes:notes=>{ids=notes.map(n=>n.id);}});
+      return ids;
+    },
     memoryScopes,listMemory:list, addMemory:({workspace,scope,text,applyMode})=>save({workspace,scope,text,applyMode}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);

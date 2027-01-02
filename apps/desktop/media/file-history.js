@@ -5,7 +5,7 @@ function movedFilePath(path,{from,to,directory}) {
   return path;
 }
 function relocateFileLocation(location,change) {
-  if (!location || location.file || location.repository) return false;
+  if (!location || location.file || (location.repository||"")!==(change.repository||"")) return false;
   const path=movedFilePath(location.path,change);
   if (path===location.path) return false;
   location.path=path;

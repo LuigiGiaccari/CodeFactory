@@ -118,13 +118,13 @@ function createAttachmentFind(by,dialog,requestCounts) {
   // Use the source location recorded with the snapshot, never its display
   // label. Two excerpts from different repositories can have the same path.
   let verify;
-  function pointTo(line) {
+  function pointTo(line,span) {
     // Reuse the preview line when a delayed disk check changes the source path.
     matchLine=line;
     feedback.textContent="";
     verify=undefined;
     target=undefined;
-    if (location?.excerptParts) {
+    if (location?.excerptParts && !span) {
       const part=location.excerptParts.find(p=>line>=p.at && line<=p.at+p.end-p.start);
       if (!part) {openSource.hidden=copy.hidden=true;return;}
       line=part.start+line-part.at;
@@ -135,7 +135,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     openSource.textContent=candidate?"Open candidate":"Open source";
     const folder=[...folders].find(option=>option.value===repository);
     const repositoryLabel=folders.length>1 ? folder?.text : "";
-    const start=line ?? location.startLine, end=line ?? location.endLine;
+    const start=span?.start ?? line ?? location.startLine, end=span?.end ?? line ?? location.endLine;
     const partial=start===location.startLine && (location.startColumn || location.endColumn!=null) && end===location.endLine;
     const column=partial?(location.startColumn||0)+1:undefined;
     const savedText=partial?attached.textContent.replace(/\r\n?/g,"\n").replace(/\n$/,""):undefined;
@@ -417,6 +417,23 @@ function createAttachmentFind(by,dialog,requestCounts) {
   },setCandidate(path) { candidate=path;pointTo(matchLine); },repository:()=>location?.repository,
   setLocation(value) {
     location=value;
+    const links=by("excerptLinks");
+    links.hidden=!value?.path || !value.excerptParts?.length;
+    links.replaceChildren();
+    if (!links.hidden) for (const span of value.excerptParts) {
+      const label="lines "+span.start+"–"+span.end;
+      const jump=document.createElement("button"), reference=document.createElement("button");
+      jump.type=reference.type="button";
+      jump.textContent="Open source · "+label;
+      reference.textContent="Copy";
+      reference.setAttribute("aria-label","Copy reference to "+label);
+      jump.disabled=value.excerptWarning?.startsWith("Source unavailable") || false;
+      jump.onclick=()=>{pointTo(undefined,span);openSource.click();};
+      reference.onclick=()=>{pointTo(undefined,span);copy.click();};
+      const pair=document.createElement("span");
+      pair.append(jump,reference);
+      links.append(pair);
+    }
     by("excerptWarning").hidden=!value?.excerptWarning;
     by("excerptWarning").textContent=value?.excerptWarning || "";
     markdown=undefined;syncSource();pointTo();

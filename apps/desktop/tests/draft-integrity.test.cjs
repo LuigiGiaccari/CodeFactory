@@ -59,3 +59,48 @@ test("an occurrence uses the effective message for that run and keeps numeric ti
   assert.equal(matches("Inspect pumps","bay 1"),false);
   assert.equal(matches("Inspect pumps","bay 10 pumps"),true);
 });
+
+test("schedule filters keep second boundaries, natural ranges and both halves of an ambiguous clock",()=>{
+  const {timeRange,inWindow}=require("../media/workspace-schedules.js");
+  const {clocks,phrase}=readScheduleClocks("pier 9:00 to 10:00 pm");
+  assert.equal(phrase,"pier");
+  assert.deepEqual(timeRange(clocks),{lo:21*3600,hi:22*3600+59,other:9*3600});
+  assert.equal(timeRange(clocks,true).lo,9*3600);
+  const {lo,hi}=timeRange(readScheduleClocks("11:59:55 pm–00:00:04").clocks);
+  assert.deepEqual([lo,hi],[86395,4]);
+  assert.deepEqual([86394,86395,0,4,5].map(t=>inWindow(t,lo,hi)),[false,true,true,true,false]);
+});
+
+test("draft matches in inline examples and fenced blocks can be protected without moving prose offsets",()=>{
+  const {outsidePromptCode}=require("../media/transcript-find.js");
+  const source="gate `gate_07` ``a `gate` b``\n~~~text\ngate\n~~~\ngate 2\n```js\ngate";
+  const hits=[...source.matchAll(/gate/g)].map(m=>({start:m.index}));
+  assert.deepEqual(outsidePromptCode(source,hits,4),[hits[0],hits[4]]);
+});
+
+test("explicit clock choices preserve the remaining search and leave literal queries untouched",()=>{
+  for (const join of [",",", "," or "]) {
+    const source="check 9:20"+join+"10:05";
+    const parsed=readScheduleClocks(source);
+    assert.equal(parsed.list,true);
+    assert.equal(parsed.phrase,"check");
+    assert.deepEqual(parsed.clocks.map(minutes),[560,605]);
+    assert.deepEqual(readScheduleClocks(source,true),{phrase:source,clocks:[]});
+  }
+  assert.deepEqual(readScheduleClocks("09:20,10:05,11:30").clocks.map(minutes),[560,605,690]);
+  for (const phrase of ["north or south 9:20 10:05","9:20-10:05","9:20 or 10:05:99"])
+    assert.ok(!readScheduleClocks(phrase).list);
+});
+
+test("protected prose spans distinguish labels, destinations, links, code, quoted lines and attached paths",()=>{
+  const {outsidePromptCode,promptProtectedRanges}=require("../media/transcript-find.js");
+  const source="[gate](docs/gate.md) https://gate.org?q=gate\n> > gate\n    gate = active\n@gate.js";
+  const hits=[...source.matchAll(/gate/g)].map(({index})=>({start:index,source:index}));
+  const references=promptProtectedRanges(source,hits,4,new Map([[{token:"@gate.js"},source.indexOf("@gate")]]));
+  assert.equal(hits[0].destination,undefined);
+  assert.ok(hits[1].destination);
+  assert.deepEqual(references.urls[0].hits,[hits[2],hits[3]]);
+  assert.ok(hits[4].quoted);
+  assert.deepEqual(outsidePromptCode(source,hits,4),hits.filter(hit=>hit!==hits[5]));
+  assert.deepEqual(references.paths[0].hits,[hits[6]]);
+});

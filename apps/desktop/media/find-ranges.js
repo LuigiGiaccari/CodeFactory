@@ -48,6 +48,7 @@ function renderedTextRange(group, offset, length) {
 }
 
 function revealTranscriptMatch(chat,group,range) {
+  range.endContainer.parentElement.closest("[data-folded-detail]")?.dispatchEvent(new Event("reveal-reply-detail"));
   range.endContainer.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
   for (let el=group.block; el && el!==chat; el=el.parentElement) {
     if (el.tagName!=="DETAILS" || el.open) continue;
@@ -82,11 +83,19 @@ function revealTranscriptMatch(chat,group,range) {
 function conversationAlternatives(query) {
   const text=query.trim();
   if (text.includes('"')) return;
+  const range=/^(.+?\s+)(\d+)\s*[-–]\s*(\d+)$/.exec(text);
+  if (range) {
+    const [,prefix,first,last]=range;
+    const length=BigInt(last)-BigInt(first)+1n;
+    if (length>=2n && length<=16n)
+      return Array.from({length:Number(length)},(_,i)=>prefix+String(BigInt(first)+BigInt(i)).padStart(first.startsWith("0") ? first.length : 0,"0"));
+  }
   const parts=text.split(/\s+or\s+/i);
   if (parts.length<2 || !parts.every(Boolean)) return;
   const prefix=/^(.+?\s+)\d+$/.exec(parts[0])?.[1];
   return parts.map(part=>prefix && /^\d+$/.test(part) ? prefix+part : part);
 }
+if (typeof module!=="undefined") module.exports={conversationAlternatives};
 
 function conversationSearchTerms(query) {
   return Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]);
@@ -128,5 +137,5 @@ function transcriptHighlights(groups,length) {
 
 function transcriptMatches(body,pattern,variableLength=false) {
   return renderedTextMatches(body,pattern,"p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",
-    ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar",variableLength);
+    ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar,.reply-detail-link",variableLength);
 }

@@ -330,7 +330,9 @@ async function main() {
     await page.getByRole("button", { name: "Save local report" }).click();
     const form = page.locator("#reportDialog[open]");
     await form.locator("#localReportPath").waitFor();
-    assert.ok(await form.locator(".report-receipt #openLocalReport").isVisible());
+    assert.ok(await form.locator("#reportSavedLink").isVisible());
+    assert.ok(await form.locator("#openLocalReport").isHidden());
+    assert.match(await form.locator("#reportNextSave").innerText(),/Next save/);
     const reportFile = await form.locator("#localReportPath").textContent();
     assert.equal(path.dirname(reportFile),path.join(home,"reports"));
     assert.equal(path.extname(reportFile),".json");
@@ -346,10 +348,10 @@ async function main() {
       });
     });
     try {
-      await form.getByRole("button",{name:"Open JSON file"}).click();
+      await form.getByRole("button",{name:/Open saved JSON/}).click();
       assert.equal(await app.evaluate(()=>globalThis.openedReportFile),reportFile);
       await app.evaluate(({shell})=>{shell.openPath=async () => "No JSON viewer.";});
-      await form.getByRole("button",{name:"Open JSON file"}).click();
+      await form.getByRole("button",{name:/Open saved JSON/}).click();
       await form.locator("#localReportStatus").filter({hasText:"No JSON viewer."}).waitFor();
       assert.equal(await form.locator("#localReportPath").textContent(),reportFile);
     } finally {
@@ -434,6 +436,7 @@ async function runDrafts() {
 }
 
 async function runWorkspace() {
+  await require("./document-previews.cjs")(path.resolve(process.argv[2]));
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
   await require("./background-tabs.cjs")(path.resolve(process.argv[2]));
   await require("./open-conversations.cjs")(path.resolve(process.argv[2]));

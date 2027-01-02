@@ -7,7 +7,7 @@ import { createEngine } from "../packages/engine/index.js";
 import { readSession } from "../packages/engine/sessions.js";
 import { compactContext, projected } from "../packages/engine/context.js";
 
-async function setup(t, respond) {
+async function setup(t, respond, configure) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-model-operation-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
   const workspace = path.join(tmp,"repo"), home = path.join(tmp,"data"), profilePath = path.join(tmp,"profile.json");
@@ -17,6 +17,7 @@ async function setup(t, respond) {
     aliases:{exact:{reviewer:"two/worker"}},
     profiles:[{id:"main",modelId:"auto",pool:["one/lead","two/worker"],sticky:true,automaticInputLimits:{"two/worker":500},
       rules:[{name:"subtask",match:{worker:true},prefer:["two/worker"]}]}]};
+  configure?.(config);
   await fs.writeFile(profilePath,JSON.stringify(config));
   const calls = [];
   t.mock.method(globalThis,"fetch",async (_url,{body}) => {
@@ -50,7 +51,7 @@ test("turn-scoped model selection matches configured names, bypasses retries, an
     assert.deepEqual(calls.at(-1).messages.slice(0,wire.length),wire);
   }
   for (const prompt of ['"Use reviewer to review this."', "Use git to inspect changes.",
-    "Use reviewer to read this and ask lead to summarize.", "Use reviewer to read, then consult three/worker.",
+    "Use reviewer to read, then consult three/worker.",
     "Explain how to use reviewer to draft a review."]) {
     assert.equal((await engine.run({workspace,sessionId:first.sessionId,prompt})).model,"one/lead");
     assert.equal(calls.at(-1).messages.at(-1).content,prompt);
@@ -63,6 +64,75 @@ test("turn-scoped model selection matches configured names, bypasses retries, an
   assert.equal(calls.length,before);
   await assert.rejects(engine.run({...context,prompt:"/model three/worker Review again."}),/503/);
   assert.deepEqual(calls.slice(before).map(body=>body.model),["three/worker"]);
+});
+
+test("inline assignments to different models keep each worker's task separate",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  const prompt = "Use reviewer to describe TCP and ask three/worker to describe UDP.";
+  await engine.run({workspace,model:"auto",prompt});
+  assert.deepEqual(calls.map(call=>call.model),["two/worker","three/worker","one/lead"]);
+  assert.deepEqual(calls.slice(0,2).map(call=>call.messages.at(-1).content),["describe TCP","describe UDP."]);
+  const unknown = await engine.run({workspace,prompt:prompt.replace("three/worker","unknown")});
+  assert.match(unknown.text,/Which model.*unknown/);
+  assert.equal(calls.length,3);
+});
+
+test("a leading Use assignment does not absorb a second model's message",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  for (const suffix of [" and say hello to three/worker.",", and send hello to three/worker.",
+    " and then relay hello to three/worker.","\n- say hello to three/worker.",
+    ' and say "hello" to three/worker.']) {
+    const prompt = "Use reviewer to describe TCP"+suffix;
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker","three/worker","one/lead"],prompt);
+    assert.deepEqual(calls.slice(before,before+2).map(call=>call.messages.at(-1).content),["describe TCP","hello"],prompt);
+  }
+  for (const task of ["write a note and send it to the design chat.",'explain "stay and say hello to three/worker".']) {
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt:"Use reviewer to "+task});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker"]);
+    assert.equal(calls.at(-1).messages.at(-1).content,task);
+  }
+  const before = calls.length;
+  const prompt = "Use reviewer to describe TCP\nAsk missing to explain UDP.";
+  const clarification = await engine.run({workspace,model:"auto",prompt});
+  assert.match(clarification.text,/Which model.*missing/);
+  assert.equal(calls.length,before);
+});
+
+test("escaped quotes and fenced code examples do not authorize a second model",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  for (const task of [
+    'explain "print(\\"wait and say hello to three/worker\\")"',
+    'explain "print(\\"wait and ask three/worker to review\\")"',
+    "explain this example:\n```text\nwait and ask three/worker to review\n```",
+  ]) {
+    const before = calls.length;
+    await engine.run({workspace,model:"auto",prompt:"Use reviewer to "+task});
+    assert.deepEqual(calls.slice(before).map(call=>call.model),["two/worker"]);
+    assert.equal(calls.at(-1).messages.at(-1).content,task);
+  }
+});
+
+test("a plural possessive does not hide a second assignment or skip clarification",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  const first = "Ask reviewer to summarize employees' feedback.";
+  const result = await engine.run({workspace,model:"auto",prompt:first+"\nAsk missing to explain UDP."});
+  assert.match(result.text,/Which model.*missing/);
+  assert.equal(calls.length,0);
+  await engine.run({workspace,model:"auto",prompt:first+"\nAsk three/worker to explain UDP."});
+  assert.deepEqual(calls.map(call=>call.model),["two/worker","three/worker","one/lead"]);
+  assert.equal(calls[0].messages.at(-1).content,"summarize employees' feedback.");
+});
+
+test("dispatch ignores commands inside quoted messages and preserves contractions",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"Done."}));
+  const prompt = 'Use reviewer to explain what\'s new and say "wait and ask missing to review" to three/worker.';
+  await engine.run({workspace,model:"auto",prompt});
+  assert.deepEqual(calls.map(call=>call.model),["two/worker","three/worker","one/lead"]);
+  assert.deepEqual(calls.slice(0,2).map(call=>call.messages.at(-1).content),
+    ["explain what's new","wait and ask missing to review"]);
 });
 
 test("the consultation tool sends an isolated, metered request on the requested or routed worker",async t => {
@@ -258,4 +328,69 @@ test("parallel repository investigators route each round using their full input 
       else assert.match(report.error,/outside the eligible models/);
     }
   }
+});
+
+const messagePrompt = "Say these things to different models:\n- say hello to kimi 2.6\n- say good bye to qwen coder\n- say good night to GLM5.3";
+const recipients = ["example/kimi-k2.6","example/qwen3-coder-480b","example/glm-5.3"];
+function messageModels(config) {
+  config.models.push(...recipients.map((id,index)=>({id,displayName:["Kimi K2.6","Qwen3 Coder 480B","GLM-5.3"][index]})));
+  config.aliases.exact["Kimi 2.6"] = recipients[0];
+}
+
+test("a router dispatches the three addressed greetings to separate pinned subagents",async t=>{
+  const {engine,workspace,home,calls} = await setup(t,request=>({content:"Received: "+request.messages.at(-1).content}),messageModels);
+  const result = await engine.run({workspace,model:"auto",mode:"act",prompt:messagePrompt});
+  assert.deepEqual(calls.map(call=>call.model),[...recipients,"one/lead"]);
+  assert.deepEqual(calls.slice(0,3).map(call=>call.messages.at(-1).content),["hello","good bye","good night"]);
+  assert.ok(calls.every(call=>!call.tools));
+  const session = await readSession(home,workspace,result.sessionId);
+  assert.deepEqual(session.ledger.map(row=>row.kind),["consultation","consultation","consultation","completion"]);
+  const agents = session.subagentTurns[result.userMessageIndex];
+  assert.deepEqual(agents.map(agent=>[agent.model,agent.status]),recipients.map(model=>[model,"completed"]));
+  assert.equal(new Set(agents.map(agent=>agent.id)).size,3);
+  assert.match(JSON.stringify(calls.at(-1).messages),/Received: good night/);
+});
+
+for (const issue of ["unknown","ambiguous","disabled"]) {
+  test("an assignment with a recipient that is "+issue+" pauses the whole batch and a catalog ID resumes the assignments",async t=>{
+    const {engine,workspace,home,calls} = await setup(t,()=>({content:"Done."}),config=>{
+      messageModels(config);
+      if (issue==="ambiguous") config.models.push({id:"other/qwen4-coder-70b",displayName:"Qwen4 Coder 70B"});
+    });
+    const target = issue==="unknown" ? "qwen coder 9.99" : "qwen coder";
+    const features = issue==="disabled" ? {disabledModels:[recipients[1]]} : {};
+    const first = await engine.run({workspace,model:"auto",prompt:messagePrompt.replace("qwen coder",target),features});
+    assert.match(first.text,/Which model.*good bye/);
+    if (issue==="ambiguous") assert.ok(first.text.includes(recipients[1]) && first.text.includes("other/qwen4-coder-70b"));
+    assert.deepEqual(calls,[]);
+    const journal = await readSession(home,workspace,first.sessionId);
+    assert.ok(!journal.subagentTurns);
+    const replacement = issue==="disabled" ? "two/worker" : recipients[1];
+    await engine.run({workspace,sessionId:first.sessionId,model:"auto",prompt:"Use "+replacement,features});
+    assert.deepEqual(calls.map(call=>call.model),[recipients[0],replacement,recipients[2],"one/lead"]);
+  });
+}
+
+test("tool settings, quoted examples and ordinary recipients do not start addressed subagents",async t=>{
+  const {engine,workspace,calls} = await setup(t,()=>({content:"OK."}),messageModels);
+  const unavailable = await engine.run({workspace,model:"auto",prompt:messagePrompt,toolsEnabled:false});
+  assert.match(unavailable.text,/consultations are unavailable/);
+  assert.deepEqual(calls,[]);
+  for (const prompt of ["Explain the following example:\n"+messagePrompt,"> "+messagePrompt.replaceAll("\n","\n> "),
+    "Say hello to the design chat.","Don't say hello to kimi 2.6."]) {
+    await engine.run({workspace,model:"auto",prompt});
+  }
+  assert.deepEqual(calls.map(call=>call.model),Array(4).fill("one/lead"));
+});
+
+test("a provider missing a named model records a failed subagent without substituting a backup",async t=>{
+  const {engine,workspace,home,calls} = await setup(t,request=> request.model===recipients[1]
+    ? Response.json({error:{code:"model_not_found"}},{status:404}) : {content:"Done."},messageModels);
+  const result = await engine.run({workspace,model:"auto",prompt:messagePrompt});
+  const journal = await readSession(home,workspace,result.sessionId);
+  assert.deepEqual(calls.map(call=>call.model),recipients);
+  assert.deepEqual(journal.subagentTurns[0].map(agent=>agent.status),["completed","failed","completed"]);
+  assert.match(result.text,/Which model should receive “good bye”/);
+  await engine.run({workspace,sessionId:result.sessionId,model:"auto",prompt:"two/worker"});
+  assert.deepEqual(calls.slice(3).map(call=>call.model),["two/worker","one/lead"]);
 });

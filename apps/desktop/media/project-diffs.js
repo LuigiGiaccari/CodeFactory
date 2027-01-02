@@ -217,9 +217,9 @@ function jumpLocation(query) {
   return {first:Number(match[1]),last:Number(match[2] || match[1]),column:match[3],explicit:!(/^\d+$/).test(query)};
 }
 // Hunk headers include context. Report edits in their own coordinate space.
-function changedLineLabel(source) {
+function changedLineSpan(source) {
   const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
-  if (!match) return "";
+  if (!match) return;
   let old=+match[1], current=+match[2];
   const removed={}, added={};
   for (let i=1;i<source.length;i++) {
@@ -229,9 +229,21 @@ function changedLineLabel(source) {
     else if (sign===" ") { old++; current++; }
   }
   const span=added.first ? added : removed;
-  if (!span.first) return "";
-  return (added.first ? "" : "Removed · ")+(span.first===span.last ?
+  if (span.first) return {...span,removed:!added.first};
+}
+function changedLineLabel(source) {
+  const span=changedLineSpan(source);
+  if (!span) return "";
+  return (span.removed ? "Removed · " : "")+(span.first===span.last ?
     "Line "+span.first : "Lines "+span.first+"–"+span.last);
+}
+function hunkLabels({source,first,count,location}) {
+  const span=changedLineSpan(source);
+  if (!span) return {title:location};
+  const lines=(a,b)=>"L"+a+(a===b ? "" : "–"+b);
+  const title=(span.removed ? "Removed " : "Changed ")+lines(span.first,span.last);
+  const includesContext=source.some(line=>line.startsWith(" "));
+  return {title,context:includesContext ? "Includes "+lines(first,first+count-1) : ""};
 }
 function diffLocation(oldLine,oldCount,newLine,newCount) {
   const deletion=newCount==="0";
@@ -339,7 +351,7 @@ function diffCoordinates(hunks,target) {
   return matches.length ? matches : closest ? [closest] : [];
 }
 
-if (typeof module!=="undefined") module.exports={repairDiffFilter,requestedEdits,changedLineLabel,diffCoordinates,jumpLocation,jumpReference,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
+if (typeof module!=="undefined") module.exports={repairDiffFilter,requestedEdits,changedLineLabel,hunkLabels,diffCoordinates,jumpLocation,jumpReference,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -348,7 +360,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
-  bindExactPositions(filter,filter.closest(".project-diff-filters"));
+  const exact=bindExactPositions(filter,filter.closest(".project-diff-filters"));
+  function requestedPositions() {
+    const list=exact()?.requested;
+    return list ? list.entries.map(value=>jumpLocation(list.path+":"+value)).filter(Boolean) : [];
+  }
   const reviewFilter=by("projectDiffReviewFilter");
   const filters=by("projectDiffFilters"), filtersToggle=by("projectDiffFiltersToggle"), clearFilters=by("projectDiffClearFilters");
   const reviewLabels=new Map([...reviewFilter.options].map(option=>[option.value,option.textContent]));
@@ -361,7 +377,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
-    requested:lineFilter,
+    hunk:()=>activeHunk,restore:selectHunk,
+    requested:lineFilter,positions:requestedPositions,
+    returnToTarget:()=>focusFilteredLine(true,coordinateIndex||0),
     focusMatch(index,number) {
       if (!hunks[index]) return;
       manual=false;
@@ -494,7 +512,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const message=outside && !target.lines ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
       context && !target.lines ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
         " · No edits in range"+(closest?" · Nearest edit "+closest:"") :
-      target.lines ? "Requested "+target.lines.join(", ")+" · "+(at+1)+" of "+points.length+" · line "+number :
+      target.lines ? "Requested "+target.lines.join(", ")+" · line "+number :
       range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
       !wanted ? "Line "+target.first+" is outside the patch. Showing nearby line "+number+"." :
       "Line "+number+(column ? " · Column"+(target.endColumn?"s ":" ")+column+(target.endColumn?"–"+target.endColumn:"")+
@@ -514,6 +532,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       return button;
     };
     if (manual && find.hasMatch()) action("Back to Find",()=>find.resumeMatch());
+    if (!wanted && !target.lines && exact()) {
+      const {picker}=exact();
+      const available=requestedPositions().findIndex(position=>diffCoordinates(hunks,position).some(p=>p.number===position.first));
+      if (available!==-1) action("Go to requested "+requestedPositions()[available].first,()=>{
+        picker.selectedIndex=available;
+        picker.onchange();
+      });
+    }
     const correct=ref=>{
       filter.value=target.path+":"+ref;
       updateFilterSummary();
@@ -523,6 +549,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       find.toggleView(true);
     };
     if (target.lines) {
+      locationBar.prepend(points.length+" of "+target.lines.length+" in patch · ");
       const missing=target.lines.filter(n=>sourceLines!==undefined && n>sourceLines);
       const skipped=target.lines.filter(n=>!missing.includes(n) && !points.some(p=>p.number===n));
       if (missing.length) {
@@ -578,8 +605,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       locationBar.append(" · Requested position "+(at+1)+" of "+points.length+
         (points[at+1]?" → line "+points[at+1].number:""));
     }
-    const gap=!wanted && diffGap(hunks,target.first,false,workingMap);
-    if (!outside && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
+    const gap=!wanted && !target.lines && diffGap(hunks,target.first,false,workingMap);
+    if (!outside && !target.endColumn && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
       returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
       openFile(sourcePath(),gap.working,null,undefined,column||undefined);
     });
@@ -647,11 +674,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const active=[filter.value,kindFilter.value!=="all" && labels[kindFilter.value],
       reviewFilter.value!=="all" && reviewLabels.get(reviewFilter.value)].filter(Boolean);
     appliedFilters.hidden=!groups || (!coordinate && (!shortWindow.matches || !active.length));
+    const compact=!appliedFilters.hidden && shortWindow.matches && reviewScope.length>0 && !unfiltered &&
+      !reviewScope.some(item=>incomplete.has(reviewKey(item)));
+    by("diffReviewedCount").hidden=Boolean(compact);
     if (appliedFilters.hidden) return;
     const count=Object.keys(labels).reduce((n,key)=>n+groups[key].length,0);
     const term=document.createElement("b");
     term.textContent=active.join(" · ");
-    appliedFilters.querySelector("span").replaceChildren(term," "+matches.length+" of "+count+" diff entries");
+    const summary=compact ?
+      reviewScope.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0)+"/"+reviewScope.length+" reviewed · "+count+" total" :
+      matches.length+" of "+count+" diff entries";
+    appliedFilters.querySelector("span").replaceChildren(term," "+summary);
     stageChoice.hidden=!coordinate || !matches.length;
     if (!stageChoice.hidden) {
       const options=matches.map((item,i)=>new Option(labels[item.kind]+" · "+item.path,i));
@@ -858,7 +891,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       by("projectDiffName").textContent = shortName;
       by("projectDiffPosition").textContent = position;
       by("projectDiffCurrentFile").textContent = shortName;
-      by("projectDiffFilePosition").textContent = position;
+      by("projectDiffFilePosition").textContent = labels[selected.kind];
+      by("projectDiffFilePosition").dataset.position=rowPosition.textContent;
       fileToggle.title = name+" · "+position;
       fileToggle.setAttribute("aria-label","Choose changed file: "+fileToggle.title);
       previousFile.disabled = back.disabled = index === 0;
@@ -1311,7 +1345,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         }
         const heading = document.createElement("h3");
         heading.className = "diff-hunk";
-        heading.textContent = location;
         const header = document.createElement("div");
         header.className = "diff-columns";
         const actions = document.createElement("div");
@@ -1434,6 +1467,16 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     let start=0;
     for (const hunk of hunks) {
       hunk.reviewLines=diffReviewLines(hunk.source);
+      if (hunk.section) {
+        const heading=hunk.section.querySelector(".diff-hunk");
+        const {title,context}=hunkLabels(hunk);
+        heading.textContent=title;
+        if (context) {
+          const label=document.createElement("small");
+          label.textContent=context;
+          heading.after(label);
+        }
+      }
       if (hunk.section) hunk.reviewLines.forEach((number,i)=>{hunk.section.children[i].dataset.sourceLine=number;});
       start=diff.indexOf(hunk.source[0],start);
       const range=document.createRange();

@@ -6,7 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { recordOperationFailure, recordProviderFailure } from "../packages/engine/fallback-diagnostics.js";
 import { turnDiagnostics } from "../packages/engine/reports.js";
-import { readSession, withSession } from "../packages/engine/sessions.js";
+import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 
 const primary = "fixture-hidden-model-a", backup = "fixture-hidden-model-b";
 const text = content=>Response.json({choices:[{message:{role:"assistant",content},finish_reason:"stop"}]});
@@ -84,6 +84,30 @@ test("a successful third provider preserves each distinct upstream failure in th
   assert.doesNotMatch(JSON.stringify(report),/fixture-hidden/);
 });
 
+test("usage retains fallback decisions when a failed call closes a ledger segment",async t=>{
+  const f=await setup(t,(_request,call)=>call%2 ? unavailable() : text("done"));
+  const expected={reason:"next_candidate",remainingCandidates:2};
+  for (const index of [127,128,129,256]) {
+    const sessionId=await withSession(f.home,f.workspace,undefined,async(session,_root,save)=>{
+      session.ledger=Array.from({length:index-1},()=>({model:primary,kind:"completion",status:"success"}));
+      await save();
+      return session.sessionId;
+    });
+    const scope={workspace:f.workspace,sessionId};
+    assert.equal((await f.run({sessionId})).text,"done");
+    const manifest=await readManifest(f.home,f.workspace,sessionId);
+    assert.equal(manifest.ledgerCheckpoint.count,Math.floor((index+1)/128)*128);
+    assert.equal(manifest.ledgerCheckpoint.costs.failedCalls,index===129 ? 0 : 1);
+    const page=await f.engine.requestInsights({...scope,before:index,failures:true});
+    assert.deepEqual(page.inferences.map(call=>[call.index,call.failure.fallbackDecision]),[[index,expected]]);
+    const summary=await f.engine.conversationUsageSummary(scope);
+    assert.deepEqual(summary.inferences[index-1].failure.fallbackDecision,expected);
+    assert.equal(summary.cost.calls,index+1);
+    assert.equal(summary.cost.failedCalls,1);
+    assert.equal(summary.inferences[index].failure,undefined);
+  }
+});
+
 test("earlier attempts retain a safe finish reason and constrain imported upstream details",()=>{
   const turn={}, decision={reason:"next_candidate",remainingCandidates:2};
   recordProviderFailure(turn,{name:"ProviderError",providerFinishReason:"length",status:429,responseHttpStatus:200,
@@ -110,6 +134,16 @@ test("a standalone suggestion saves its failure separately and preserves the suc
   const main=await f.run({});
   const suggestion=await f.engine.suggestPrompt({workspace:f.workspace,sessionId:main.sessionId,draft:"fixture-hidden-draft"});
   assert.equal(suggestion.suggestion,"done");
+  const {inferences}=await f.engine.requestInsights({workspace:f.workspace,sessionId:main.sessionId});
+  const failed=inferences.find(call=>call.status==="failed");
+  assert.equal(failed.kind,"suggestion");
+  assert.equal(failed.failure.httpStatus,503);
+  assert.equal(failed.failure.transportReason,"http_error");
+  assert.equal(failed.failure.retryable,true);
+  assert.equal(failed.failureSummary,"HTTP 503");
+  assert.doesNotMatch(JSON.stringify(failed),/fixture-hidden-(provider-message|draft)/);
+  assert.equal(inferences.at(-1).failure,undefined);
+  assert.equal(inferences.at(-1).failureSummary,undefined);
   const report=await f.open(main.sessionId);
   assert.equal(report.operationScope,"standalone");
   assert.deepEqual(report.operationFailures.map(e=>[e.operation,e.httpStatus,e.recovery]),[["suggestion",503,"backup_available"]]);

@@ -666,12 +666,15 @@ async function main(group="workflows") {
     const comparison=page.locator("#actPermissionsDialog .decision-body #permissionCompare");
     await comparison.locator("summary").click();
     assert.ok(await comparison.evaluate(node=>node.clientHeight===node.scrollHeight && node.open));
+    assert.ok(await page.locator("#permissionFields").isHidden());
     assert.ok(await comparison.evaluate(node=>{
       const changes=node.querySelectorAll("tr[data-difference]").length;
       const caption=node.querySelector("caption").textContent;
       return changes ? caption.startsWith(changes+" action") : caption==="All 6 actions match defaults";
     }));
     await comparison.locator("summary").click();
+    assert.ok(await page.locator("#permissionFields").isVisible());
+    assert.match(await page.locator("#permissionBulkScope").textContent(),/All 6 actions · This chat/);
     const presetCheck=async expected=>{
       const selected=await page.locator("#permissionReset, #permissionCount, .permission-master").evaluateAll(nodes=>
         nodes.filter(el=>getComputedStyle(el,"::before").borderRightWidth==="2px").map(el=>el.id || el.className));

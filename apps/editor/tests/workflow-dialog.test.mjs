@@ -10,12 +10,14 @@ test("filtered call reports retain ranking and scope, and exclude request data",
   const filter={model:'=1+2,"test"',failures:true,order:"tokens"};
   const snapshot={cost:{calls:1,tokens:{totalTokens:7},unknownCalls:1},inferences:[
     {index:109,model:filter.model,status:"failed",kind:"completion",durationMs:345,usage:{inputTokens:5,outputTokens:2},
-      request:"private text",response:"private text"}
+      failureSummary:"HTTP 429",request:"private text",response:"private text"}
   ]};
   const csv=callsCsv(snapshot,filter), markdown=usageMarkdown(snapshot,{},filter);
   const selected={callIndex:109};
   for (const text of [callsCsv(snapshot,selected),usageMarkdown(snapshot,{},selected)]) {
     assert.match(text,/Selected call #109/);
+    assert.match(text,/Failure details/);
+    assert.match(text,/HTTP 429/);
     assert.doesNotMatch(text,/private text/);
   }
   assert.ok(csv.includes('109,"\'=1+2,""test""","completion","failed",345,5,,,2,7,'));
@@ -98,6 +100,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   }
   if (client==="desktop") get("routerEditor").classList=new ClassList();
   if (client==="desktop") get("resourceRows").classList=new ClassList();
+  get("editConversationBudget").classList={add(){},remove(){}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:tag=>({
     tag,
     insertRow(){const row=document.createElement("tr");this.append(row);return row;},
@@ -123,10 +126,11 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
     document,sidebarGlyph:()=>document.createElement("svg"),createTranscriptFind:()=>({close(){}})
   });
-  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",
-    {document,setTimeout,clearTimeout,queueMicrotask});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
+  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",
+    {document,Option,setTimeout,clearTimeout,queueMicrotask});
+  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,
+    setInterval:(fn,delay)=>setInterval(fn,delay).unref(),clearInterval,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
     requestAnimationFrame:callback=>setImmediate(()=>callback(performance.now())),
     markdownReply:()=>({append(){}}),showConversationPrompt:(node,text)=>{node.textContent=text;},
     ...(client==="editor" && {acquireVsCodeApi:()=>transport})});
@@ -310,7 +314,7 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   show(["one","two"]);
   ui.get("gitReviewFilter").value="unchecked";
   ui.get("gitReviewFilter").onchange();
-  assert.equal(run.textContent,"Review 2 ready patches · 2 hidden");
+  assert.equal(run.textContent,"Inspect 2 hidden");
   ui.get("gitReviewFilter").value="";
   show(["one","two","three"]);
   path.value="src/*";
@@ -478,7 +482,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch · 1 hidden");
+  assert.equal(ui.get("runGitReview").textContent,"Inspect 1 hidden");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   assert.equal(ui.get("gitReviewVisible").textContent,"Review visible 1");
   const groups=ui.get("gitBatchScope").children;
@@ -1130,6 +1134,7 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   ui.receive({type:"cost",cost:summary});
   ui.click("openInsights");
   const call=index=>({index,model:index===3?"large":"small",kind:"completion",status:index===3?"failed":"success",
+    ...(index===3 && {failureSummary:"HTTP 503",failure:{type:"provider",httpStatus:503}}),
     tokenMix:{read:2,write:1,input:3,output:4,unclassified:0,inputReported:true},usage:{inputTokens:6,cachedInputTokens:2,cacheWriteTokens:1,outputTokens:4},
     cost:{currency:"USD",source:"estimated",amount:0.03}});
   const state={type:"requestInsights",conversationKey,requests:[],budget:{currency:"USD",amount:5},startedAt:"2026-01-02T03:04:00Z"};
@@ -1144,6 +1149,13 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   ui.get("inferenceChart").children[0].onclick();
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
+  assert.equal(JSON.parse(ui.get("inferenceJson").textContent).failure.httpStatus,503);
+  assert.equal(ui.get("inferenceFailure").hidden,false);
+  if(client==="desktop") assert.match(ui.get("inferenceFailureReason").textContent,/^HTTP 503 · Routing decision unknown.*Retry eligibility unknown/);
+  else assert.equal(ui.get("inferenceFailureReason").textContent,"HTTP 503");
+  ui.get("inferenceChart").children[1].onclick();
+  assert.equal(ui.get("inferenceFailure").hidden,true);
+  assert.equal(ui.get("inferenceFailureReason").textContent,"");
   ui.get("budgetAmount").value="123.45";
   ui.get("budgetCurrency").value="EUR";
   ui.get("inferenceModel").value="model:large";
@@ -1273,7 +1285,8 @@ for (const client of ["desktop","editor"]) test(client+" shows the conversation 
   ]);
   ui.receive({type:"cost",cost:{...cost,budget}});
   assert.equal(button.textContent,"Cost ~USD 0.0123 / USD 5 · EUR 0.2 · partial cost");
-  assert.equal(button["aria-description"],undefined);
+  if(client==="desktop") assert.match(button["aria-description"],/EUR 0\.2 reported.*USD 0\.0123 estimated.*1 unpriced call/);
+  else assert.equal(button["aria-description"],undefined);
   ui.click("editConversationBudget");
   assert.equal(ui.active(),"insightsDialog");
   assert.equal(ui.get("usageBudgetDetails").open,true);
@@ -1927,6 +1940,8 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   update([usd]);
   assert.equal(ui.get("insightCost").textContent,"USD 0.805 / 5");
   assert.equal(ui.get("usageSpendingShare").textContent,"16.1%");
+  assert.equal(ui.get("usageRemaining").textContent,"USD 4.195 left");
+  assert.equal(ui.get("usageRemaining").hidden,false);
   assert.equal(ui.get("usageSpendingShare").hidden,false);
   assert.equal(meter["aria-valuetext"],"USD 0.805 of USD 5 · 16.1%");
   assert.equal(meter.value,.161);
@@ -1934,12 +1949,15 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   assert.equal(ui.get("usageCostDetails").hidden,true);
   update([usd,eur,unknown]);
   assert.equal(meter.value,.161);
+  assert.equal(ui.get("usageRemaining").hidden,true);
   assert.equal(ui.get("usageCostDetails").hidden,false);
   assert.match(ui.get("usageCostDetails").textContent,/EUR 12 estimated.*USD 0.805 reported.*1 unpriced call/);
   update([eur],{currency:"EUR",amount:10});
   assert.equal(meter.value,1);
   assert.equal(meter.dataset.reached,"true");
   assert.equal(ui.get("usageSpendingShare").textContent,"120%");
+  assert.equal(ui.get("usageRemaining").textContent,"~EUR 2 over limit");
+  assert.equal(ui.get("usageRemaining").hidden,false);
   assert.match(meter["aria-valuetext"],/~EUR 12 of EUR 10 · 120%/);
   update([unknown]);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);
@@ -2475,7 +2493,10 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("routerUnsaved").textContent,/Conversation.*Custom order/);
     ui.click("routerClose");
     assert.ok(ui.get("settingsDiscardDialog").open);
-    assert.match(ui.get("settingsDiscardHeading").textContent,/Conversation.*Custom order/);
+    if(client==="desktop") {
+      assert.equal(ui.get("settingsDiscardHeading").textContent,"Close with unsaved orders?");
+      assert.match(ui.get("leavingOrders").children[0].textContent,/Conversation/);
+    } else assert.match(ui.get("settingsDiscardHeading").textContent,/Conversation.*Custom order/);
     ui.click("settingsKeepEditing");
     assert.ok(ui.get("routerDialog").open);
     assert.deepEqual(rows(),["b","a"]);

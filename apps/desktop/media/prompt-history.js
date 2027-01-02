@@ -99,24 +99,46 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   // whitespace. A shorter prompt only needs its selected row.
   const source=by("historySource"), sent=by("insertSent"), alt=by("historyAlternative");
   let matchOrder=[], skipTo, previewTimer, previewTicket, previewReply;
-  let pinnedReply;
+  let pinnedReply, replaceOnLoad;
+  const pinned=by("historyPinnedReply");
   const pin=by("historyPin"), compare=by("historyCompareReply"), editReply=by("historyEditReply");
   const replaceSelection=by("historyReplaceSelection");
   pin.onclick=()=>{
     pinnedReply=pinnedReply ? undefined : {item:read().prompts[selected],text:previewReply};
-    showPreview();
+    pinned.hidden=!pinnedReply;
+    if (pinnedReply) {
+      pinned.querySelector("span").textContent="Pinned #"+pinnedReply.item.number+" · "+pinnedReply.text.slice(0,120);
+      by("historyRevealPin").onclick=()=>{
+        const index=read().prompts.indexOf(pinnedReply.item);
+        if (index<0) return;
+        const prior=selected;
+        selected=index;showExchange();returnSelection=prior;
+      };
+    }
+    if (read().prompts[selected]) showPreview();
   };
+  by("historyRemovePin").onclick=()=>pin.click();
   compare.onclick=()=>{
     const comparison=by("replyComparison"), area=by("replyComparisonBody"), actions=by("replyComparisonActions");
     if (!pinnedReply || !previewReply) return;
     const pair=[pinnedReply,{item:read().prompts[selected],text:previewReply}];
     actions.replaceChildren();
     area.replaceChildren();
-    for (const {item,text} of pair) {
+    const questions=by("replyQuestionPair"), showQuestions=by("replyQuestions");
+    questions.replaceChildren();
+    showQuestions.onchange=()=>{questions.hidden=!showQuestions.checked;};
+    showQuestions.onchange();
+    for (const {item} of pair) {
+      const question=document.createElement("details"), label=document.createElement("summary");
+      const content=document.createElement("p");
+      label.textContent="Question #"+item.number+" · "+item.original.slice(0,90)+(item.original.length>90 ? "…" : "");
+      content.textContent=item.original;
+      question.append(label,content);
+      questions.append(question);
       const button=document.createElement("button");
       button.type="button";
       button.textContent="Quote reply #"+item.number;
-      button.onclick=()=>{
+      const choose=replace=>{
         comparison.close();
         // Re-read the exchange to validate the turn and resolve its reply index.
         const index=read().prompts.indexOf(item);
@@ -124,17 +146,34 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         select(index,false);
         showExchange();
         quoteOnLoad=ticket;
+        replaceOnLoad=replace ? ticket : undefined;
       };
-      actions.append(button);
+      button.onclick=()=>choose(false);
+      const column=document.createElement("div");
+      column.append(button);
+      if (read().draft?.selection) {
+        const replace=document.createElement("button");
+        replace.type="button";
+        replace.textContent="Replace selection with quote #"+item.number;
+        replace.onclick=()=>choose(true);
+        column.append(replace);
+      }
+      actions.append(column);
     }
     const lines=alignDraftLines(pair[0].text,pair[1].text);
     // Keep comparisons readable even when the exchange has thousands of lines.
     let index=0;
     function page() {
       const to=Math.min(lines.length,index+250);
-      for (;index<to;index++) for (const line of lines[index]) {
-        const cell=document.createElement(lines[index][0]===lines[index][1] ? "span" : "mark");
-        cell.textContent=line ?? "—";
+      for (;index<to;index++) for (const [side,line] of lines[index].entries()) {
+        const peer=lines[index][1-side];
+        const diff=line && peer && line.length+peer.length<=8192 && promptDifference(line,peer);
+        const cell=document.createElement(diff || line===peer ? "span" : "mark");
+        if (diff) {
+          const word=document.createElement("mark");
+          word.textContent=line.slice(diff.start,diff.start+diff.length);
+          cell.append(line.slice(0,diff.start),word,line.slice(diff.start+diff.length));
+        } else cell.textContent=line ?? "—";
         area.append(cell);
       }
       if (index<lines.length) {
@@ -316,10 +355,11 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       returnSelection=selected;
     }
     const turns=read().prompts;
+    by("exchangeTurn").textContent="Turn "+(item.number ?? turns.length-selected);
     for (const [button,index] of [[earlier,selected+1],[later,selected-1]]) {
       const turn=turns[index];
       button.disabled=!Number.isSafeInteger(turn?.messageIndex);
-      button.textContent=(button===earlier ? "Previous turn" : "Next turn")+(turn?.number ? " · #"+turn.number : "");
+      button.title=button.getAttribute("aria-label")+(turn?.number ? " · #"+turn.number : "");
       button.onclick=()=>{selected=index;showExchange();};
     }
     const rank=matchOrder.indexOf(selected);
@@ -353,7 +393,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     quoteSelection.onclick=null;
     copy.onclick=null;
     reply.replaceChildren();
-    by("historyHeading").textContent="Original exchange"+(item.number ? " · #"+item.number : "");
+    by("historyHeading").textContent="Original exchange";
     by("exchangePrompt").textContent=item.original;
     if (scope.value!=="replies" && query.value.trim()) {
       by("exchangePrompt").replaceChildren();
@@ -478,7 +518,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       if (!text?.trim() || !Number.isSafeInteger(message.replyIndex)) return;
       remember();
       dialog.close();
-      quote(text,message.replyIndex,both);
+      quote(text,message.replyIndex,both,undefined,replaceOnLoad===ticket);
     }
     quoteExchange.onclick=()=>insertQuote(message.reply);
     quoteBoth.onclick=()=>insertQuote("Question\n"+read().prompts[selected].original+"\n\nReply\n"+message.reply,true);
@@ -646,12 +686,27 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         break;
       }
     });
+    // Keep repeated sent questions separate from matching replies.
+    const prompts=scan && scope.value==="both" ? rows.map(row=>{
+      const index=+row.dataset.index,item=session.prompts[index];
+      return !scan.snippets[index] && textOf(item)===item.original && item.original.length<2048 ? item.original : null;
+    }) : [];
+    const repeated=new Map(promptRuns(prompts).map(group=>[group.start,group]));
     const visible=[];
     for (let i=0;i<rows.length;) {
       const row=rows[i], index=+row.dataset.index, answer=scan?.snippets[index];
       let end=i+1;
       while (answer && end<rows.length && +rows[end].dataset.index===index+end-i &&
           scan.snippets[+rows[end].dataset.index]===answer) end++;
+      const run=repeated.get(i);
+      let values;
+      if (run) {
+        const changes=prompts.slice(i,run.end).map(text=>text.slice(run.before.length,text.length-run.after.length));
+        if (changes.every(value=>value.length<=24) && +rows[run.end-1].dataset.index===index+run.end-i-1) {
+          end=run.end;
+          values=changes.join(", ");
+        }
+      }
       const last=+rows[end-1].dataset.index;
       if (end>i+1) {
         const toggle=document.createElement("button"), firstTurn=session.prompts[index], lastTurn=session.prompts[last];
@@ -661,7 +716,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         for (let j=i;j<end;j++) groupStarts.set(+rows[j].dataset.index,index);
         toggle.type="button";
         toggle.className="side-small";
-        toggle.textContent=(expanded ? "Collapse" : "Expand")+" "+(end-i)+" replies · #"+(firstTurn.number ?? index+1)+"–"+(lastTurn.number ?? last+1);
+        toggle.textContent=(expanded ? "Collapse" : "Expand")+" "+(end-i)+(values ? " questions · "+values : " replies")+" · #"+(firstTurn.number ?? index+1)+"–"+(lastTurn.number ?? last+1);
         toggle.setAttribute("aria-expanded",String(expanded));
         toggle.title="Right to expand, Left to collapse";
         toggle.setAttribute("aria-keyshortcuts","ArrowLeft ArrowRight");
@@ -693,15 +748,20 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         slot.className="history-slot";
         caption.append(slot);
         appendSearchHighlights(caption,after,pattern);
+        const columns=document.createElement("div");
+        columns.className="history-columns";
+        const reference=document.createElement("span");
+        reference.textContent="Turn";
+        columns.append("Value",reference);
+        caption.append(columns);
         visible.splice(start,0,caption);
         for (let i=start;i<end;i++) {
           const word=document.createElement("strong"), row=rows[i];
           const value=values[i].slice(before.length,values[i].length-after.length);
           const snippet=row.lastElementChild, number=row.firstElementChild;
           row.dataset.difference=before.length;
-          number.textContent=number.textContent.replace(/^#/,"Turn ");
           row.title=values[i];
-          row.setAttribute("aria-label",number.textContent+" "+values[i]);
+          row.setAttribute("aria-label","Turn "+number.textContent.replace(/^#/,"")+" "+values[i]);
           snippet.replaceChildren();
           appendSearchHighlights(word,value,pattern);
           snippet.append(word);
@@ -822,6 +882,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   function dismiss() {
     clearJump();
     pinnedReply=undefined;
+    pinned.hidden=true;
     clearTimeout(timer);
     timer=scan=returnIndex=undefined;
     expandPreview(false);

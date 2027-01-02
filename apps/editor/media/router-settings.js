@@ -50,6 +50,18 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const details=by("routerReviewDetails"),review=by("routerReviewOrders");
     details.replaceChildren();
     for (const [key,label,group] of [["conversation","Conversation",selected],["subagents","Subagents",selected?.subagents]]) {
+      if(group && !orders[key].length && drafts[key]?.length) {
+        const retained=document.createElement("p"), back=document.createElement("button");
+        retained.textContent=label+" · retained custom draft ("+drafts[key].length+"). Automatic is active. Saving all orders or closing these settings discards this draft. ";
+        back.type="button";
+        back.textContent="Review "+label.toLowerCase()+" draft";
+        back.onclick=()=>{
+          by("routerReviewPane").close();
+          target.value=key;target.onchange();mode.value="custom";mode.onchange();
+        };
+        retained.append(back);
+        details.append(retained);
+      }
       if (!group || !changed(orders[key],group.priority)) continue;
       const before=group.priority.length ? group.priority : group.defaultOrder;
       const after=orders[key].length ? orders[key] : group.defaultOrder;
@@ -109,11 +121,33 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         } else list.querySelector("input:checked")?.focus();
       };
       details.append(reviewHeading);
+      if (removed) {
+        const maximum=order=>{
+          const known=order.map(id=>catalog.get(id)?.inputCapacity).filter(Number.isFinite);
+          return known.length ? Math.max(...known).toLocaleString() : "none verified";
+        };
+        const unknown=after.filter(id=>!Number.isFinite(catalog.get(id)?.inputCapacity));
+        const panel=document.createElement("p");
+        panel.textContent="Largest verified input · "+maximum(before)+" → "+maximum(after)+
+          (unknown.length ? " · Limit unknown for "+unknown.map(displayName).join(", ") : "");
+        details.append(panel);
+        summary.append(panel.cloneNode(true));
+      }
       if (firstChanged) {
         const prices=document.createElement("p");
         const rate=id=>id ? modelDetails(id).cost : "None";
         prices.textContent="First choice cost · "+rate(before[0])+" → "+rate(after[0]);
         details.append(prices);
+        const capacity=document.createElement("p");
+        const old=catalog.get(before[0]), next=catalog.get(after[0]);
+        const fmt=n=>Number.isFinite(n) ? n.toLocaleString() : "unknown";
+        const change=field=>fmt(old?.[field])+" → "+fmt(next?.[field])+
+          (next?.[field]<old?.[field] ? " (smaller)" : "");
+        const larger=after.slice(1).find(id=>catalog.get(id)?.inputCapacity>next?.inputCapacity);
+        capacity.textContent="Usable input "+change("inputCapacity")+" · reply limit "+change("maxOutputTokens")+
+          (larger ? " · First larger input fallback: "+displayName(larger)+" ("+fmt(catalog.get(larger).inputCapacity)+")" :
+            " · No verified larger input fallback");
+        details.append(capacity);
       }
       details.append(edit,final);
       if(!counts.some(Boolean)) {
@@ -211,6 +245,18 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const locked = running || !!pending;
     preset.disabled = locked || !selected || dirty();
     suggestion.disabled = preset.disabled;
+    if(desktop) {
+      const help=by("suggestionLock");
+      help.hidden=!suggestion.disabled;
+      help.textContent=locked ? (running?"Wait for this turn to finish.":"Waiting for router settings…") :
+        dirty() ? "Save or revert the pending orders before changing the suggestion model. " : "Choose a router first.";
+      if(!locked && dirty()) {
+        const jump=document.createElement("button");
+        jump.type="button";jump.textContent="Review pending orders";
+        jump.onclick=()=>by("routerReviewOrders").click();
+        help.append(jump);
+      }
+    }
     by("routerEditor").hidden = !selected;
     by("routerEditor").inert = locked;
     save.disabled = locked || !dirty();
@@ -318,6 +364,35 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         (saved!==last.index?" in draft · "+(saved<0?"New":"Saved #"+(saved+1)):"");
     }
     if(desktop) {
+      by("routerRestoreList")?.remove?.();
+      const stack=removals[target.value]?.filter(entry=>!order.includes(entry.id)) || [];
+      if(stack.length && priority.length) {
+        const group=document.createElement("details"), title=document.createElement("summary");
+        group.id="routerRestoreList";
+        title.textContent="Restore a removed model · "+stack.length;
+        group.append(title);
+        for(const entry of stack) {
+          const preview=restoreOrder(entry);
+          const row=document.createElement("div"), button=document.createElement("button");
+          button.type="button";
+          button.textContent="Restore "+displayName(entry.id)+" at #"+(preview.indexOf(entry.id)+1);
+          button.onclick=()=>restoreEntry(entry);
+          const model=modelGroup(), rank=(model.priority.length?model.priority:model.defaultOrder).indexOf(entry.id);
+          if(rank>=0 && Math.min(rank,order.length)!==Math.min(entry.index,order.length)) {
+            const saved=document.createElement("button");
+            saved.type="button";
+            saved.textContent="Restore to saved #"+(Math.min(rank,order.length)+1);
+            saved.onclick=()=>restoreEntry(entry,rank);
+            button.textContent="Restore to draft #"+(Math.min(entry.index,order.length)+1);
+            button.onclick=()=>restoreEntry(entry,entry.index);
+            row.append(displayName(entry.id)+" ",saved,button);
+          } else row.append(button," "+preview.map(displayName).join(" → "));
+          group.append(row);
+        }
+        undo.after(group);
+      }
+    }
+    if(desktop) {
       by("routerHeading").textContent="Router settings · "+(editingSubagents()?"Subagents":"Conversation")+" · "+preset.value;
       const key=target.value, draft=drafts[key], notice=by("routerRetained");
       notice.hidden=!!priority.length || !draft?.length;
@@ -342,7 +417,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const name = displayName(id);
     if (action === remove) {
       const stack=removals[target.value] ??= [];
-      stack.push({id,index,automatic:!orders[target.value].length});
+      stack.push({id,index,neighbors:[...order],automatic:!orders[target.value].length});
       if (stack.length>10) stack.shift();
       selectedModel = order[Math.min(index, order.length - 1)];
       status.textContent = "Removed " + name + " from the preferred list.";
@@ -363,17 +438,29 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   up.onclick = () => reorder(up,-1);
   down.onclick = () => reorder(down,1);
   remove.onclick = () => reorder(remove);
-  by("routerUndoRemove").onclick=()=>{
-    const key=target.value, last=removals[key]?.at(-1), order=[...visibleOrder()];
-    if (pending || running || !last || order.includes(last.id)) return;
-    const index=Math.min(last.index,order.length);
-    order.splice(index,0,last.id);
-    orders[key]=last.automatic && !changed(order,modelGroup().defaultOrder) ? [] : order;
-    selectedModel=last.id;
-    removals[key].pop();
+  function restoreOrder(entry) {
+    const order=[...visibleOrder()];
+    const next=entry.neighbors.slice(entry.index).find(id=>order.includes(id));
+    const prior=entry.neighbors.slice(0,entry.index).reverse().find(id=>order.includes(id));
+    const index=next ? order.indexOf(next) : prior ? order.indexOf(prior)+1 : Math.min(entry.index,order.length);
+    order.splice(index,0,entry.id);
+    return order;
+  }
+  function restoreEntry(entry, at) {
+    const key=target.value;
+    if(pending || running || !entry || visibleOrder().includes(entry.id)) return;
+    const order=restoreOrder(entry);
+    if(at!==undefined) {
+      order.splice(order.indexOf(entry.id),1);
+      order.splice(at,0,entry.id);
+    }
+    orders[key]=entry.automatic && !changed(order,modelGroup().defaultOrder) ? [] : order;
+    selectedModel=entry.id;
+    removals[key]=removals[key].filter(item=>item!==entry);
     render(true);
-    status.textContent="Restored "+displayName(last.id)+" at number "+(index+1)+".";
-  };
+    status.textContent="Restored "+displayName(entry.id)+" at number "+(order.indexOf(entry.id)+1)+".";
+  }
+  by("routerUndoRemove").onclick=()=>restoreEntry(removals[target.value]?.at(-1));
   by("routerAdd").onclick = () => {
     if (pending || !selected || !modelGroup().pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
     resets.delete(target.value);
@@ -459,7 +546,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       const group=key==="conversation" ? selected : selected.subagents;
       return group && key!==keep && changed(orders[key],group.priority);
     }) : [];
-    pending = {write, ticket, changeSuggestion, keep, scopes};
+    const previous=new Map(scopes.map(key=>[key,[...(key==="conversation"?selected:selected.subagents).priority]]));
+    pending = {write, ticket, changeSuggestion, keep, scopes,previous};
     updateButtons();
     reload.hidden = true;
     if (changeSuggestion) {
@@ -497,6 +585,20 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         if (pending?.write) pending.closeOnSuccess=true;
       } : undefined);
     if (desktop && action===closeOrder && !save.disabled) {
+      const heading=by("settingsDiscardHeading");
+      heading.textContent="Close with unsaved orders?";
+      const panel=document.createElement("div");
+      panel.id="leavingOrders";
+      const changedOrders=[...by("routerChanges").children];
+      for(const row of changedOrders) {
+        const info=document.createElement("p");
+        info.textContent=row.firstElementChild.textContent;
+        panel.append(info);
+      }
+      heading.after(panel);
+      by("settingsDiscard").textContent=changedOrders.length===2 ? "Discard both orders" :
+        "Discard "+(changedOrders[0]?.dataset.target==="subagents"?"subagent":"conversation")+" edits";
+      by("settingsDiscardDialog").addEventListener("close",()=>panel.remove(),{once:true});
       const picker=by("settingsOrderReview");
       picker.hidden=false;
       picker.onclick=()=>{
@@ -535,7 +637,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||
         (message.conversationKey !== undefined && message.conversationKey !== conversationKey)) return true;
-    const {write, changeSuggestion, keep, scopes, closeOnSuccess} = pending;
+    const {write, changeSuggestion, keep, scopes, closeOnSuccess,previous} = pending;
     pending = undefined;
     if (message.type === "routerSettings" && message.conversationKey === conversationKey) {
       profiles = message.profiles;
@@ -580,6 +682,19 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
           if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
             by("routerHeading").animate([{opacity:0.4},{opacity:1}],{duration:420});};
         status.append(inspect);
+        const undo=document.createElement("button"), saved=[...group.priority];
+        undo.type="button";
+        undo.textContent="Undo saved "+(key==="conversation"?"conversation":"subagent")+" order";
+        const expires=Date.now()+120000;
+        setTimeout(()=>undo.remove(),120000)?.unref?.();
+        undo.onclick=()=>{
+          if(pending || running || selected.id!==id || Date.now()>expires || changed(orders[key],saved)) return;
+          // The host checks both previous ranks against the current profile on disk.
+          orders[key]=[...previous.get(key)];
+          render();
+          request(true,false,selected.subagents ? key : undefined);
+        };
+        status.append(undo);
       }
       if (write) estimateDraft();
       if (closeOnSuccess) {dialog.close();return true;}

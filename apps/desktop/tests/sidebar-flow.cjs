@@ -96,10 +96,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.ok(await currentMatch.locator(".side-match-heading:focus-visible").evaluate(node=>getComputedStyle(node).outlineStyle!=="none"));
   assert.ok(await currentMatch.evaluate(item=>{
     const count=item.querySelector(".side-match-total").getBoundingClientRect();
-    const tools=item.querySelector(".side-row-tools");
-    return item.getBoundingClientRect().right-count.right<10 &&
-      tools.getBoundingClientRect().top>=count.bottom && getComputedStyle(tools).opacity==="1";
-  }),"Counts align with the edge and keyboard focus reveals actions below the title");
+    const tools=item.querySelector(".side-row-tools"), actions=tools.getBoundingClientRect();
+    const title=item.querySelector(".side-match-heading").getBoundingClientRect();
+    const jump=item.querySelector(".side-match-jump")?.getBoundingClientRect();
+    // In a narrow pane the count shares the Jump to message row. Keep both
+    // destinations clear of the keyboard actions, including at rounded sizes.
+    const besideJump=jump && count.top>=title.bottom &&
+      Math.abs(count.top+count.height/2-jump.top-jump.height/2)<1 && actions.right<=count.left;
+    return item.getBoundingClientRect().right-count.right<10 && actions.top>=title.bottom &&
+      (actions.top>=count.bottom || besideJump) && getComputedStyle(tools).opacity==="1" &&
+      actions.width>0 && (!jump || (jump.width>0 && jump.right<=actions.left));
+  }),"Counts align at the edge and keyboard actions below the title leave the message and count unobstructed");
   await page.locator("#sideSessionFilter").fill("sample answer");
   await page.mouse.move(0,0);
   const snippet=currentMatch.locator(".side-match-meta .side-match").filter({hasText:"sample answer"});
@@ -290,6 +297,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     },exportPath);
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Share and export…",exact:true}).press("Enter");
+    await share.getByRole("button",{name:"Export as Markdown…",disabled:false}).waitFor();
     await share.getByRole("button",{name:"Export as Markdown…"}).press("Enter");
     await page.locator("#sideOrganizeStatus").getByText("Saved conversation as sidebar-export.md.").waitFor();
     assert.match(await fs.readFile(exportPath,"utf8"),/## User\n\nA second workspace conversation/);

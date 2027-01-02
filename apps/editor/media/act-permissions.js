@@ -15,12 +15,12 @@ function actPermissionControls(by, post) {
   const values = () => Object.fromEntries(categories.map(([key,input])=>[key,input.checked]));
   const reset = document.createElement("button");
   reset.type="button";
-  reset.textContent="Ask every time";
+  reset.textContent=segmented ? "Set all to Ask" : "Ask every time";
   reset.id="permissionReset";
   if (segmented) {
     const effect=document.createElement("small");
     effect.textContent="Confirm each action";
-    reset.setAttribute("aria-label","Ask every time");
+    reset.setAttribute("aria-label","Set all to Ask");
     reset.append(effect);
     by("permissionPresets").prepend(reset);
   }
@@ -35,21 +35,64 @@ function actPermissionControls(by, post) {
     title.textContent="Compare this chat and defaults";
     compare.append(title,document.createElement("table"));
     fields.after(compare);
+    let returnScroll=0;
+    title.addEventListener?.("click",()=>{
+      if (!compare.open) returnScroll=compare.parentElement.scrollTop;
+    });
     compare.ontoggle=()=>{
       title.textContent=compare.open?"Back to permission settings":"Compare this chat and defaults";
-      if (!compare.open) return;
+      const body=compare.parentElement;
+      if (!compare.open) {
+        if (dialog.open && dialog.dataset.review===undefined && document.activeElement===title) {
+          body.scrollTop=returnScroll;
+          title.focus({preventScroll:true});
+        }
+        return;
+      }
       dialog.removeAttribute("data-review");
       const compact=by("reviewPermissions");
       if (compact) compact.textContent="Review changes";
-      // Keep column labels visible whenever the whole table fits beside the fixed footer.
-      const first=compare.querySelector("tr[data-difference]") || compare.querySelector("tr:nth-child(2)");
-      const body=compare.closest(".decision-body");
-      const target=body && compare.offsetHeight>body.clientHeight && first ? first : compare;
-      target.scrollIntoView({block:"nearest"});
+      body.scrollTop=0;
+      title.focus({preventScroll:true});
     };
   }
   const restore=review && document.createElement("button");
-  let savedGroup;
+  let savedGroup, expires, reopenUndo=false, reversing=false, undoOwner;
+  const recentPermissions=new Map();
+  const chatName=()=>[by("activeProjectName")?.textContent || by("location")?.textContent,
+    by("sessions")?.selectedOptions?.[0]?.textContent || "New chat"].filter(Boolean).join(" / ");
+  function returnToChat() {
+    const saved=recentPermissions.get(undoOwner);
+    if(!quickUndo || !saved || saved.until<=Date.now() || dialog.open || !settings?.current) return;
+    if(categories.some(([key])=>settings.current[key]!==saved.after[key])) {
+      recentPermissions.delete(undoOwner);
+      return;
+    }
+    savedGroup={...saved,key:conversationKey};
+    restore.textContent=quickUndo.textContent=saved.label;
+    quickUndo.hidden=false;
+    clearTimeout(expires);
+    expires=setTimeout(invalidateUndo,saved.until-Date.now());
+  }
+  const quickUndo=review && document.createElement("button");
+  function invalidateUndo() {
+    clearTimeout(expires);
+    savedGroup=undefined;
+    if(restore) restore.hidden=quickUndo.hidden=true;
+  }
+  if(quickUndo) {
+    quickUndo.id="permissionQuickUndo";
+    quickUndo.type="button";
+    quickUndo.hidden=true;
+    const notice=by("checkAgain");
+    if(notice?.after) notice.after(quickUndo);
+    else trigger.after(quickUndo);
+    quickUndo.onclick=()=>{
+      if(!savedGroup || savedGroup.key!==conversationKey) return;
+      reopenUndo=true;
+      trigger.click();
+    };
+  }
   if(restore) {
     restore.id="undoSavedPermissions";
     restore.type="button";
@@ -64,6 +107,7 @@ function actPermissionControls(by, post) {
         restore.hidden=true;
         return;
       }
+      reversing=true;
       edits.set(id,before);custom.set(id,before);
       scope.value=id;showScope();
       restore.hidden=true;
@@ -125,6 +169,11 @@ function actPermissionControls(by, post) {
       const asks=categories.filter(([key])=>!proposed[key]).map(([, ,name])=>name);
       heading.textContent=label+" · "+(!asks.length?"Full Automatic":asks.length===categories.length?"Ask every time":"Ask for "+asks.join(", "));
       group.append(heading);
+      if(id==="conversation") {
+        const name=document.createElement("small");
+        name.textContent=chatName();
+        group.append(name);
+      }
       let count=0;
       for (const [key,input] of categories) {
         const row=document.createElement("div");
@@ -134,7 +183,7 @@ function actPermissionControls(by, post) {
           const base=id==="defaults"?settings.current:settings.defaults;
           if(edits.has(other) && edits.get(other)[key]!==base[key]) {
             row.className="permission-unchanged";
-            row.textContent=by(input.id+"Label").textContent+" · Unchanged";
+            row.textContent=by(input.id+"Label").textContent+" · Unchanged · "+(original[key]?"Auto":"Ask");
             group.append(row);
           }
           continue;
@@ -216,6 +265,8 @@ function actPermissionControls(by, post) {
     if (segmented) {
       reset.setAttribute("aria-pressed",String(count===0));
       by("permissionCount").textContent=(count && !full.checked ? "Custom · " : "")+count+" automatic · "+(categories.length-count)+" ask";
+      const bulkScope=by("permissionBulkScope");
+      if (bulkScope) bulkScope.textContent="All "+categories.length+" actions · "+(scope.value==="conversation"?"This chat":"New chat defaults");
       for (const [key,input] of categories) {
         by(input.id+"Ask").checked=!input.checked;
         input.closest?.(".permission-row")?.toggleAttribute("data-changed",input.checked!==previous[key]);
@@ -274,7 +325,8 @@ function actPermissionControls(by, post) {
 
   let lastSaved="";
   trigger.onclick = () => {
-    lastSaved="";savedGroup=undefined;
+    lastSaved="";
+    if(quickUndo) quickUndo.hidden=true;
     if(restore) restore.hidden=true;
     edits.clear(); custom.clear();
     if (compare) {compare.open=false;dialog.removeAttribute("data-review");jump.replaceChildren();}
@@ -331,13 +383,20 @@ function actPermissionControls(by, post) {
   };
   return message => {
     if (message.type === "clear" || (["location", "ready", "running"].includes(message.type) && conversationKey !== message.conversationKey)) {
+      invalidateUndo();
+      reopenUndo=false;
       conversationKey = message.conversationKey;
       if (leave?.open) leave.close();
       if (dialog.open) dialog.close();
       if (message.type !== "running") settings = undefined;
     }
     if (message.type === "running" && dialog.open) {if (leave?.open) leave.close();dialog.close();}
-    if (message.type === "ready") settings = message.actPermissions;
+    if(message.type==="location") undoOwner=message.draftKey;
+    if(message.type==="deletedChatDraft") recentPermissions.delete(message.draftKey);
+    if (message.type === "ready") {
+      settings = message.actPermissions;
+      returnToChat();
+    }
     if (message.type === "actPermissions" && message.conversationKey === conversationKey) {
       settings = message;
       if (dialog.open && pending && message.ticket === pending.ticket) {
@@ -348,8 +407,23 @@ function actPermissionControls(by, post) {
             .map(([key,,label])=>label+" "+(saved[key]?"Auto":"Ask")).join(", ");
           lastSaved="Saved permissions for "+scopeName+" ("+receipt+")";
           if(restore) {
-            savedGroup={id:scope.value,before:{...previous},after:{...saved}};
-            restore.textContent="Undo changes to "+scopeName;
+            invalidateUndo();
+            savedGroup={key:conversationKey,id:scope.value,before:{...previous},after:{...saved}};
+            const previousName=categories.every(([key])=>previous[key]) ? "Full Automatic" :
+              categories.every(([key])=>!previous[key]) ? "Ask every time" :
+                categories.filter(([key])=>previous[key]).map(([,,label])=>label).join(", ")+" automatic";
+            restore.textContent=(reversing?"Reapply ":"Undo · restore ")+previousName+" to "+scopeName;
+            if(undoOwner && scope.value==="conversation") {
+              const key=undoOwner, entry={...savedGroup,label:restore.textContent,until:Date.now()+30000};
+              recentPermissions.set(key,entry);
+              setTimeout(()=>{if(recentPermissions.get(key)===entry) recentPermissions.delete(key);},30000);
+            }
+            reversing=false;
+            expires=setTimeout(invalidateUndo,30000);
+            if(edits.size<=1 && scope.value==="conversation") {
+              quickUndo.textContent=restore.textContent;
+              quickUndo.hidden=false;
+            }
           }
           edits.delete(scope.value);
           if (!edits.size) dialog.close();
@@ -358,17 +432,25 @@ function actPermissionControls(by, post) {
             dialog.removeAttribute("data-review");
             showScope();
             const remaining=categories.filter(([key])=>previous[key]!==edits.get(scope.value)?.[key]).length;
-            status.textContent="Saved for "+scopeName+" · "+receipt+". "+remaining+" pending for "+(scope.value==="conversation"?"this chat":"new chats")+".";
+            status.textContent="Saved for "+scopeName+(savedGroup?.id==="conversation"?" · "+chatName():"")+" · "+receipt+
+              ".\n"+remaining+" pending for "+(scope.value==="conversation"?"this chat":"new chats")+". Review separately before saving.";
+            if(restore && savedGroup?.id==="conversation") restore.textContent+=" · "+chatName();
             if (compare) compare.open=false;
             scope.focus();
           }
         }
         else {
+          if(savedGroup && categories.some(([key])=>(savedGroup.id==="conversation" ? settings.current : settings.defaults)[key]!==savedGroup.after[key])) invalidateUndo();
           scope.value = settings.inheritsDefaults ? "defaults" : "conversation";
           by("permissionDefaults").textContent = settings.inheritsDefaults
             ? "This and future conversations" : "Defaults for new conversations";
           showScope();
           scope.focus();
+          if(reopenUndo) {
+            reopenUndo=false;
+            if(savedGroup) restore.click();
+            else status.textContent="Undo is no longer available. Review current permissions.";
+          }
         }
       }
     }

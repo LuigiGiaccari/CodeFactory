@@ -128,6 +128,8 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #inferenceChart:empty { min-height:0 }
 .inference-section .tools { margin:.5rem 0 }
 #inferencePage,#inferenceDetails,#inferenceTotals { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#inferenceFailure { margin:.5rem 0; padding-inline-start:.6rem; border-inline-start:2px solid var(--review-error,var(--vscode-editorError-foreground,currentColor)); overflow-wrap:anywhere }
+#inferenceFailure strong { display:block }
 #inferenceDebug pre { max-height:16rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .usage-table { max-width:100%; overflow:auto }
 .usage-table table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.88rem }
@@ -653,3 +655,38 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #reportDelta,#reportEndpoints,#reportSelectionTools {margin:.3em 0;flex-wrap:wrap}
 #reportTranscriptPreview .tools:has(#reportFind) {flex-wrap:wrap}
 #jobCommandPreview .job-highlight {background:Mark;color:MarkText;border-radius:2px}
+
+.job-evidence {overflow-wrap:anywhere;line-height:1.55}
+.job-evidence details,.job-evidence > div:not(:empty), #jobEvidence:not([hidden]) {margin-block:8px}
+.job-evidence summary,#jobCurrentFiles button {cursor:pointer}
+.job-evidence .tools {display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+.job-evidence input {max-width:100%}
+.job-evidence .tools label {flex:1 1 11em;min-width:0}
+.job-evidence #jobDelta > div:first-child {font-weight:600}
+#jobComparison #jobDetails,#jobPassingOutput {max-height:23vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#jobEvidence {white-space:pre-wrap;overflow-wrap:anywhere}
+
+#jobLongText,#jobOriginal code,#jobRemainder pre,#jobLongHeading {font-family:var(--mono,monospace);white-space:pre-wrap;overflow-wrap:anywhere}
+#jobLongEdit,#jobOriginal {margin-block:.45em}
+#jobLongHeading {max-height:4em;overflow:auto}
+#jobLongText {width:100%;max-height:22vh;resize:vertical;box-sizing:border-box}
+#jobOriginal code {display:block;max-height:8em;overflow:auto}
+#jobRepeated label {display:block;overflow-wrap:anywhere}
+#jobRepair:empty {display:none}
+#treeOverlapResult { grid-column:1/-1; overflow-wrap:anywhere; min-width:0 }
+#treeOverlapResult article { border-top:1px solid var(--vscode-panel-border, #7776); margin-top:8px; padding:6px 0 }
+#treeOverlapResult summary { padding:5px 0; cursor:pointer }
+#treeOverlapResult pre { max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 }
+.tree-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:10px }
+.tree-pair > div { min-width:0; background:#8881; padding:6px }
+#treeOverlapResult button { margin:4px }
+#permissionStatus { white-space: pre-line; overflow-wrap:anywhere }
+#permissionReview small { display:block; overflow-wrap:anywhere }
+#jobSteps:not([hidden]), #jobPairReview:not([hidden]) { max-height:11em; overflow:auto; overflow-wrap:anywhere; padding:6px; border:1px solid var(--vscode-panel-border,currentColor) }
+#jobSteps button,#jobPairReview button { margin:2px }
+#treeOverlapResult label.tree-filter { display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px; width:auto }
+#treeOverlapResult .tree-filter input { width:auto; flex:none; margin:0 }
+.overlap-changes { margin-block:6px; padding:6px; border-left:2px solid currentColor }
+#jobsDialog #jobLogMatches { align-self:center; font-variant-numeric:tabular-nums }
+#jobPassingLog summary,#failedRunHeading { position:sticky; top:0; z-index:1; padding:4px; background:var(--vscode-editor-background); font-weight:600 }
+#jobComparison .tree-pair pre { overflow:auto; max-height:16em; white-space:pre-wrap }

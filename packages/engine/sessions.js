@@ -140,7 +140,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   }
   // Quoting binds one phrase in a multi-term search. Only the explicit
   // quoted alternative form changes a Same turn search from AND to OR.
-  const eitherIds=sameRow && allWords && /^"\d+" OR "\d+"$/.test(query);
+  const eitherIds=sameRow && allWords && /^"\d+"(?: OR "\d+"){1,15}$/.test(query);
   const either=eitherIds || matchIn==="turn" && /^"[^"]+"(?: OR "[^"]+")+$/.test(query);
   const tokens=either ? Array.from(query.matchAll(/"([^"]+)"/g)) :
     allWords || matchIn==="turn" ? Array.from(query.matchAll(/"([^"]+)"|\S+/g)) : Array.from(query.matchAll(/\S+/g));
@@ -191,7 +191,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const blocks = role === "assistant" ? replyBlocks(text,rows) : [text];
     const hasTerms=values=>eitherIds ? values.some(value=>anchor.test(value)) : words.every(term=>values.some(value=>term.test(value)));
     if ((allWords || messageWords) && !hasTerms(blocks)) return;
-    let splitRows=false, matchingRows;
+    let splitRows=false, matchingRows, matchedIds;
     if (allWords && (sameRow || words.length>1) && rows.length) {
       // Use the rendered table structure so inline Markdown, empty cells and
       // escaped pipes cannot move a term into another record.
@@ -201,6 +201,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
         cells.get(key).push(blocks[i]);
       });
       matchingRows=new Set([...cells.keys()].filter(key=>hasTerms(cells.get(key))));
+      if (eitherIds) matchedIds=terms.filter((term,i)=>blocks.some((block,j)=>matchingRows.has(rows[j]) && words[i].test(block)));
       splitRows=!matchingRows.size && hasTerms(blocks.filter((_,i)=>rows[i]));
     }
     if (sameRow && !matchingRows?.size) {
@@ -217,6 +218,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
         if (sameRow) {
           // One stop per record, even when the anchor repeats in that row.
           // The archive reader joins blocks with two newlines instead of a space.
+          if (eitherIds && !archivedOnly) (snippet.rowKeys??=[]).push(found[0]);
           if (archivedOnly) (snippet.rowAnchors??=[]).push(offset+i+found.index);
           matchingRows.delete(rows[i]);
           break;
@@ -225,6 +227,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       offset+=block.length+1;
     }
     // Keep result paging bounded by messages, even for a frequent term in a long log.
+    if (matchedIds) snippet.matchedIds=matchedIds;
     if (splitRows) snippet.splitRows=true;
     if (count>1) snippet.occurrences=count;
     return snippet;
@@ -290,23 +293,31 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   async function* findCommands(manifest,before) {
     // Match explicit status queries. A standalone digit in an ordinary
     // output search must not add every successful command to its results.
-    const exitQuery=/^exit -?\d+$/i.test(query);
-    const commandPattern=exitQuery ? pattern(query,true) : literal;
+    const exitQuery=/^exit(?:\s+(?:code|status))?\s+(-?\d+)$/i.exec(query);
+    const failedOnly=/^status:failed$/i.test(query);
+    const outputOnly=/^output:(.+)$/i.exec(query);
+    const commandPattern=exitQuery ? pattern("Exit "+exitQuery[1],true) : outputOnly ? pattern(outputOnly[1]) : literal;
     for await (const {index,commands} of recordedCommands(home,manifest,before,signal)) {
       let snippet, count=0;
       const streams=[];
       for (const [commandIndex,cmd] of commands.entries()) {
         const name=[cmd.command,...(cmd.args || [])].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
-        const status=exitQuery && !cmd.terminationSignal && Number.isInteger(cmd.exitCode) && "Exit "+cmd.exitCode;
-        for (const [stream,text] of [["command",name],["status",status],["stderr",cmd.stderr],["stdout",cmd.stdout]]) {
+        const failed=!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal || Number.isInteger(cmd.exitCode) && cmd.exitCode!==0);
+        const status=failedOnly && failed ? (cmd.timedOut ? "Timed out" : cmd.terminationSignal ?
+          "Signal "+cmd.terminationSignal : "Exit "+cmd.exitCode) :
+          exitQuery && !cmd.terminationSignal && Number.isInteger(cmd.exitCode) && "Exit "+cmd.exitCode;
+        const sources=failedOnly || exitQuery ? [["status",status]] :
+          [["command",!outputOnly && name],["stderr",cmd.stderr],["stdout",cmd.stdout]];
+        for (const [stream,text] of sources) {
           if (!text) continue;
           const first=count;
-          for (const found of text.matchAll(new RegExp(commandPattern.source,"g"+commandPattern.flags))) {
+          for (const found of text.matchAll(failedOnly ? /.+/g : new RegExp(commandPattern.source,"g"+commandPattern.flags))) {
             if (!snippet) {
               const start=text.lastIndexOf("\n",found.index-1)+1;
               const end=text.indexOf("\n",found.index+found[0].length);
               snippet=snippetAt(text.slice(start,end<0 ? undefined : end).trimEnd(),found.index-start,found[0]);
               const line=stream==="command" || stream==="status" ? "" : " · line "+text.slice(0,found.index).split("\n").length;
+              snippet.commandName=name;
               snippet.command="Command "+(commandIndex+1)+" · "+cmd.command.slice(0,70)+(stream==="command" ? "" : " · "+stream+line);
             }
             count++;

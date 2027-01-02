@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
+import { packJournal } from "../packages/engine/history.js";
 import { deleteSession, readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 
 async function setup(t, count = 0) {
@@ -53,8 +54,31 @@ async function stagedFailure(t, count = 0, cancel = false) {
   return {...fixture,...stage};
 }
 
+// Older writers sealed a failed request even while its routing decision was pending.
+async function sealedFailure(t) {
+  const stage = await stagedFailure(t,127);
+  const next = JSON.parse(stage.next);
+  Object.assign(next,await packJournal(stage.home,stage.workspace,{ledger:next.ledger}));
+  stage.next = Buffer.from(JSON.stringify(next));
+  await fs.writeFile(stage.pending,stage.next);
+  return stage;
+}
+
+test("recovery seals a full ledger tail if routing was interrupted before the decision", async t => {
+  const {home,workspace,sessionId,next} = await stagedFailure(t,127);
+  const unpublished = JSON.parse(next);
+  assert.equal(unpublished.ledger.length,128);
+  assert.equal(unpublished.ledger.at(-1).failure.httpStatus,401);
+  const recovered = await readManifest(home,workspace,sessionId);
+  assert.equal(recovered.outcome,"failed");
+  assert.deepEqual(recovered.ledger,[]);
+  assert.equal(recovered.ledgerCheckpoint.count,128);
+  assert.equal(recovered.ledgerCheckpoint.costs.failedCalls,1);
+  assert.deepEqual((await readSession(home,workspace,sessionId)).ledger,unpublished.ledger);
+});
+
 test("a report recovers a failed accounting save across ledger rotation and retains it on the next write", async t => {
-  const {engine,home,workspace,sessionId,pending,file} = await stagedFailure(t,127);
+  const {engine,home,workspace,sessionId,pending,file} = await sealedFailure(t);
   const unpublished = JSON.parse(await fs.readFile(pending,"utf8"));
   assert.deepEqual(unpublished.ledger,[]);
   assert.equal(unpublished.historyParts.ledger.at(-1).count,128);
@@ -130,7 +154,7 @@ test("a report recovers the requested and observed output of a clipped retry bef
 
 for (const invalid of ["partial","wrong parent","wrong ledger","missing segment"]) {
   test(`an uncommitted failed save with ${invalid} leaves the published generation usable`, async t => {
-    const {home,workspace,sessionId,pending,next,base} = await stagedFailure(t,invalid === "missing segment" ? 127 : 0);
+    const {home,workspace,sessionId,pending,next,base} = invalid === "missing segment" ? await sealedFailure(t) : await stagedFailure(t);
     const candidate = JSON.parse(next);
     if (invalid === "wrong parent") candidate.failedSaveParent = candidate.journalGeneration;
     if (invalid === "wrong ledger") candidate.ledger.at(-1).status = "success";
@@ -156,7 +180,7 @@ test("a stale pending file cannot supersede a later generation with the same tur
 });
 
 test("only failed accounting is recovered from a stage containing unrelated changes", async t => {
-  const {home,workspace,sessionId,pending,next,base} = await stagedFailure(t,127);
+  const {home,workspace,sessionId,pending,next,base} = await sealedFailure(t);
   const committed = JSON.parse(base), staged = JSON.parse(next);
   staged.actPermissions = {read:true,edit:true,commands:true};
   staged.projectRoots = ["unapproved-root"];
